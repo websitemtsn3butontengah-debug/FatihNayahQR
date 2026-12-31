@@ -1,5 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { QrCode, Users, FileBarChart2, ArrowRight } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from 'recharts';
+import { QrCode, Users, FileBarChart2, ArrowRight, RefreshCw } from 'lucide-react';
 import type {
   AppView,
   AttendanceRecord,
@@ -7,13 +17,21 @@ import type {
   Madrasah,
   Student,
 } from '../types';
-import { formatIndonesianDate, STATUS_META } from '../utils/attendance';
+import {
+  formatIndonesianDate,
+  formatShortDate,
+  STATUS_META,
+} from '../utils/attendance';
 
 interface DashboardViewProps {
   madrasah: Madrasah;
   classes: ClassRoom[];
   students: Student[];
   todayRecords: AttendanceRecord[];
+  weeklyRecords: AttendanceRecord[];
+  weeklyDates: string[];
+  weeklyRefreshing?: boolean;
+  onRefreshWeekly?: () => Promise<void>;
   todayDate: string;
   isAdmin: boolean;
   pendingAccessCount?: number;
@@ -27,6 +45,10 @@ export function DashboardView({
   classes,
   students,
   todayRecords,
+  weeklyRecords,
+  weeklyDates,
+  weeklyRefreshing = false,
+  onRefreshWeekly,
   todayDate,
   isAdmin,
   pendingAccessCount = 0,
@@ -99,6 +121,32 @@ export function DashboardView({
       })
       .slice(0, 10);
   }, [filteredRecords]);
+
+  const weeklySummary = useMemo(() => {
+    const data = weeklyDates.map((d) => {
+      const dayRecs = weeklyRecords.filter(
+        (r) => r.date === d && (selectedClassId === 'all' || r.classId === selectedClassId)
+      );
+      return {
+        date: d,
+        label: formatShortDate(d),
+        Hadir: dayRecs.filter((r) => r.status === 'hadir').length,
+        Terlambat: dayRecs.filter((r) => r.status === 'terlambat').length,
+        Izin: dayRecs.filter((r) => r.status === 'izin').length,
+        Sakit: dayRecs.filter((r) => r.status === 'sakit').length,
+        Alfa: dayRecs.filter((r) => r.status === 'alfa').length,
+      };
+    });
+    let totalLogged = 0;
+    let totalPresent = 0;
+    for (const day of data) {
+      const daySum = day.Hadir + day.Terlambat + day.Izin + day.Sakit + day.Alfa;
+      totalLogged += daySum;
+      totalPresent += day.Hadir + day.Terlambat;
+    }
+    const avgRate = totalLogged > 0 ? Math.round((totalPresent / totalLogged) * 100) : null;
+    return { data, totalLogged, avgRate };
+  }, [weeklyDates, weeklyRecords, selectedClassId]);
 
   // Empty state before any classes/students exist
   if (classes.length === 0 && students.length === 0) {
@@ -248,6 +296,99 @@ export function DashboardView({
             Alfa: <span className="font-semibold text-rose-700">{stats.alfa}</span>
           </p>
         </div>
+      </section>
+
+      {/* Weekly Attendance Trend Chart (Recharts, cached 6 past days + live today) */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              Rekapitulasi Kehadiran Mingguan
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+              {weeklyDates.length > 0
+                ? `${formatShortDate(weeklyDates[0])} – ${formatShortDate(weeklyDates[weeklyDates.length - 1])}`
+                : '7 hari terakhir'}
+              {selectedClassId !== 'all'
+                ? ` · Kelas ${classes.find((c) => c.id === selectedClassId)?.name || ''}`
+                : ' · Semua Kelas'}
+              {weeklySummary.avgRate !== null
+                ? ` · Rata-rata hadir ${weeklySummary.avgRate}%`
+                : ''}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            {onRefreshWeekly && (
+              <button
+                type="button"
+                onClick={() => void onRefreshWeekly()}
+                disabled={weeklyRefreshing}
+                title="Muat ulang data mingguan terbaru"
+                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${weeklyRefreshing ? 'animate-spin' : ''}`} />
+                <span>{weeklyRefreshing ? 'Memuat...' : 'Segarkan'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigate('reports')}
+              className="min-h-[36px] inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span>Detail Laporan</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {weeklySummary.totalLogged === 0 ? (
+          <div className="mt-5 h-56 rounded-lg border border-dashed border-slate-200 bg-slate-50/70 flex flex-col items-center justify-center px-4 text-center">
+            {weeklyRefreshing ? (
+              <>
+                <div className="h-6 w-6 rounded-full border-2 border-emerald-700 border-t-transparent animate-spin" />
+                <p className="mt-2.5 text-xs text-slate-500">Memuat grafik kehadiran mingguan...</p>
+              </>
+            ) : (
+              <>
+                <FileBarChart2 className="h-7 w-7 text-slate-300" />
+                <p className="mt-2 text-sm font-medium text-slate-700">
+                  Belum ada data kehadiran dalam 7 hari terakhir
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Grafik batang mingguan akan tampil otomatis begitu ada absensi tercatat.
+                </p>
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="mt-5 h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={weeklySummary.data}
+                margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#475569' }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#475569' }} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#ffffff',
+                    borderColor: '#e2e8f0',
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <Bar dataKey="Hadir" stackId="a" fill="#047857" />
+                <Bar dataKey="Terlambat" stackId="a" fill="#B45309" />
+                <Bar dataKey="Izin" stackId="a" fill="#0369A1" />
+                <Bar dataKey="Sakit" stackId="a" fill="#475569" />
+                <Bar dataKey="Alfa" stackId="a" fill="#BE123C" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </section>
 
       {/* Main Split: Class Breakdown & Live Scan Feed */}

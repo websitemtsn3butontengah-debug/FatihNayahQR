@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   Plus,
@@ -11,15 +11,20 @@ import {
   QrCode,
   Users,
   FileSpreadsheet,
-  Camera,
-  Images,
+  RefreshCw,
 } from 'lucide-react';
 import type { ClassRoom, Gender, Madrasah, Student, StudentStatus } from '../types';
 import { FIELD_LIMITS } from '../types';
 import type { ParsedImportRow } from '../utils/studentImport';
-import { getStudentInitials, processStudentPhotoFile } from '../utils/studentPhoto';
+import { isValidParentPhone, normalizeParentPhoneInput } from '../utils/whatsapp';
 import { ImportStudentsModal } from './ImportStudentsModal';
-import { BulkPhotoModal } from './BulkPhotoModal';
+
+function getStudentInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'S';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
 
 interface StudentsViewProps {
   madrasah: Madrasah;
@@ -39,15 +44,15 @@ interface StudentsViewProps {
       classId: string;
       className: string;
       status: StudentStatus;
-      photoUrl?: string;
+      parentPhone?: string;
     }
   ) => Promise<void>;
-  onSaveStudentPhoto: (student: Student, photoUrl: string) => Promise<void>;
-  onBulkUploadPhotos: (items: { studentId: string; photoUrl: string }[]) => Promise<void>;
   onDeleteStudent: (student: Student) => Promise<void>;
   onBulkImport: (rows: ParsedImportRow[], updateExisting: boolean) => Promise<void>;
   onSeedDemo: () => Promise<void>;
   seeding: boolean;
+  onRefreshCatalog?: () => Promise<void>;
+  refreshing?: boolean;
 }
 
 const EMBLEM_SRC = '/src/assets/images/madrasah_card_emblem_1798607109731.jpg';
@@ -127,24 +132,11 @@ function StudentQrCard({
     ctx.font = '15px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(`Kartu Absensi Siswa · TA ${madrasah.academicYear}`, textX, 66);
 
-    // Student photo & info
-    const photoImg = student.photoUrl ? await loadCanvasImage(student.photoUrl) : null;
-    const infoX = photoImg ? 152 : 28;
-    if (photoImg) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(28, 128, 108, 108);
-      ctx.clip();
-      ctx.drawImage(photoImg, 28, 128, 108, 108);
-      ctx.restore();
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(28, 128, 108, 108);
-    }
-
+    // Student info
+    const infoX = 28;
     ctx.fillStyle = '#0f172a';
     ctx.font = 'bold 26px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(student.name.slice(0, photoImg ? 18 : 26), infoX, 154);
+    ctx.fillText(student.name.slice(0, 26), infoX, 154);
 
     ctx.fillStyle = '#475569';
     ctx.font = '17px "JetBrains Mono", monospace';
@@ -198,28 +190,19 @@ function StudentQrCard({
       </div>
 
       <div className="p-4 flex items-center justify-between gap-3 flex-1">
-        <div className="flex items-start gap-3 min-w-0 flex-1">
-          {student.photoUrl ? (
-            <img
-              src={student.photoUrl}
-              alt={`Foto ${student.name}`}
-              className="h-14 w-14 rounded-lg object-cover object-top border border-slate-200 shrink-0 bg-slate-100"
-            />
-          ) : null}
-          <div className="min-w-0 space-y-1">
-            <p className="text-sm sm:text-base font-bold text-slate-900 leading-snug line-clamp-2">
-              {student.name}
-            </p>
-            <p className="text-xs text-slate-600 font-mono tabular-nums">
-              NISN: {student.nisn}
-            </p>
-            <p className="text-xs text-slate-600">
-              Kelas {student.className} · {student.gender === 'L' ? 'L' : 'P'}
-            </p>
-            <p className="pt-1.5 text-[10px] font-mono text-slate-400 break-all">
-              {student.qrCode}
-            </p>
-          </div>
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="text-sm sm:text-base font-bold text-slate-900 leading-snug line-clamp-2">
+            {student.name}
+          </p>
+          <p className="text-xs text-slate-600 font-mono tabular-nums">
+            NISN: {student.nisn}
+          </p>
+          <p className="text-xs text-slate-600">
+            Kelas {student.className} · {student.gender === 'L' ? 'L' : 'P'}
+          </p>
+          <p className="pt-1.5 text-[10px] font-mono text-slate-400 break-all">
+            {student.qrCode}
+          </p>
         </div>
 
         <div className="shrink-0 bg-white border border-slate-200 rounded-lg p-1.5">
@@ -253,24 +236,17 @@ export function StudentsView({
   onSaveClass,
   onDeleteClass,
   onSaveStudent,
-  onSaveStudentPhoto,
-  onBulkUploadPhotos,
   onDeleteStudent,
   onBulkImport,
   onSeedDemo,
   seeding,
+  onRefreshCatalog,
+  refreshing = false,
 }: StudentsViewProps) {
   const [subTab, setSubTab] = useState<'list' | 'cards' | 'classes'>('list');
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState('all');
   const [importModalOpen, setImportModalOpen] = useState(false);
-  const [bulkPhotoModalOpen, setBulkPhotoModalOpen] = useState(false);
-
-  // Quick single-student photo upload from table row
-  const quickPhotoInputRef = useRef<HTMLInputElement | null>(null);
-  const [quickPhotoTarget, setQuickPhotoTarget] = useState<Student | null>(null);
-  const [quickPhotoUploadingId, setQuickPhotoUploadingId] = useState<string | null>(null);
-  const [quickPhotoError, setQuickPhotoError] = useState<string | null>(null);
 
   // Student Modal
   const [studentModalOpen, setStudentModalOpen] = useState(false);
@@ -280,9 +256,7 @@ export function StudentsView({
   const [sGender, setSGender] = useState<Gender>('L');
   const [sClassId, setSClassId] = useState('');
   const [sStatus, setSStatus] = useState<StudentStatus>('aktif');
-  const [sPhotoUrl, setSPhotoUrl] = useState<string | undefined>(undefined);
-  const [sPhotoProcessing, setSPhotoProcessing] = useState(false);
-  const modalPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const [sParentPhone, setSParentPhone] = useState('');
   const [savingStudent, setSavingStudent] = useState(false);
   const [studentFormError, setStudentFormError] = useState<string | null>(null);
 
@@ -323,7 +297,7 @@ export function StudentsView({
     setSGender('L');
     setSClassId(classes[0]?.id || '');
     setSStatus('aktif');
-    setSPhotoUrl(undefined);
+    setSParentPhone('');
     setStudentFormError(null);
     setStudentModalOpen(true);
   };
@@ -335,49 +309,9 @@ export function StudentsView({
     setSGender(s.gender);
     setSClassId(s.classId);
     setSStatus(s.status);
-    setSPhotoUrl(s.photoUrl || undefined);
+    setSParentPhone(s.parentPhone || '');
     setStudentFormError(null);
     setStudentModalOpen(true);
-  };
-
-  const handleModalPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setSPhotoProcessing(true);
-    setStudentFormError(null);
-    try {
-      const dataUrl = await processStudentPhotoFile(file);
-      setSPhotoUrl(dataUrl);
-    } catch (err) {
-      setStudentFormError(err instanceof Error ? err.message : 'Gagal memproses foto siswa.');
-    } finally {
-      setSPhotoProcessing(false);
-    }
-  };
-
-  const triggerQuickPhoto = (student: Student) => {
-    if (!isAdmin) return;
-    setQuickPhotoTarget(student);
-    quickPhotoInputRef.current?.click();
-  };
-
-  const handleQuickPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    const target = quickPhotoTarget;
-    setQuickPhotoTarget(null);
-    if (!file || !target || !isAdmin) return;
-    setQuickPhotoError(null);
-    setQuickPhotoUploadingId(target.id);
-    try {
-      const dataUrl = await processStudentPhotoFile(file);
-      await onSaveStudentPhoto(target, dataUrl);
-    } catch (err) {
-      setQuickPhotoError(err instanceof Error ? err.message : 'Gagal memproses foto siswa.');
-    } finally {
-      setQuickPhotoUploadingId(null);
-    }
   };
 
   const openAddClass = () => {
@@ -410,6 +344,11 @@ export function StudentsView({
       setStudentFormError('Pilih kelas terlebih dahulu. Buat kelas jika belum tersedia.');
       return;
     }
+    const cleanPhone = normalizeParentPhoneInput(sParentPhone);
+    if (cleanPhone && !isValidParentPhone(cleanPhone)) {
+      setStudentFormError('Format No. WhatsApp Orang Tua tidak valid (contoh: 085187905259).');
+      return;
+    }
     setSavingStudent(true);
     setStudentFormError(null);
     try {
@@ -421,7 +360,7 @@ export function StudentsView({
         classId: cls.id,
         className: cls.name,
         status: sStatus,
-        ...(sPhotoUrl !== undefined ? { photoUrl: sPhotoUrl } : {}),
+        parentPhone: cleanPhone,
       });
       setStudentModalOpen(false);
     } catch (err) {
@@ -514,15 +453,6 @@ export function StudentsView({
             <>
               <button
                 type="button"
-                onClick={() => setBulkPhotoModalOpen(true)}
-                disabled={students.length === 0}
-                className="min-h-[42px] inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Images className="h-4 w-4 text-emerald-700" />
-                Foto Kolektif
-              </button>
-              <button
-                type="button"
                 onClick={() => setImportModalOpen(true)}
                 className="min-h-[42px] inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer whitespace-nowrap"
               >
@@ -576,25 +506,24 @@ export function StudentsView({
               </option>
             ))}
           </select>
+          {onRefreshCatalog && (
+            <button
+              type="button"
+              onClick={() => void onRefreshCatalog()}
+              disabled={refreshing}
+              title="Muat ulang data kelas & siswa terbaru dari server"
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>{refreshing ? 'Memuat...' : 'Segarkan'}</span>
+            </button>
+          )}
         </div>
       )}
 
       {/* TAB: Daftar Siswa */}
       {subTab === 'list' && (
         <div className="space-y-3">
-          {quickPhotoError && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800 flex items-center justify-between gap-3">
-              <span>{quickPhotoError}</span>
-              <button
-                type="button"
-                onClick={() => setQuickPhotoError(null)}
-                aria-label="Tutup pesan"
-                className="text-rose-700 hover:text-rose-900 cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
           <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           {filteredStudents.length === 0 ? (
             <div className="px-6 py-12 text-center">
@@ -655,44 +584,20 @@ export function StudentsView({
                     <tr key={s.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-2.5 px-4 font-medium text-slate-900">
                         <div className="flex items-center gap-3">
-                          {isAdmin ? (
-                            <button
-                              type="button"
-                              onClick={() => triggerQuickPhoto(s)}
-                              disabled={quickPhotoUploadingId === s.id}
-                              title="Klik untuk unggah / ganti foto siswa"
-                              className="group relative h-9 w-9 rounded-lg overflow-hidden border border-slate-200 bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0 cursor-pointer"
-                            >
-                              {s.photoUrl ? (
-                                <img
-                                  src={s.photoUrl}
-                                  alt={`Foto ${s.name}`}
-                                  className="h-full w-full object-cover object-top"
-                                />
-                              ) : (
-                                <span className="text-[11px] font-bold">
-                                  {getStudentInitials(s.name)}
-                                </span>
-                              )}
-                              <span className="absolute inset-0 bg-slate-900/50 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                                <Camera className="h-3.5 w-3.5" />
-                              </span>
-                            </button>
-                          ) : s.photoUrl ? (
-                            <img
-                              src={s.photoUrl}
-                              alt={`Foto ${s.name}`}
-                              className="h-9 w-9 rounded-lg object-cover object-top border border-slate-200 shrink-0 bg-slate-100"
-                            />
-                          ) : (
-                            <div className="h-9 w-9 rounded-lg bg-emerald-50 text-emerald-800 border border-slate-200 flex items-center justify-center text-[11px] font-bold shrink-0">
-                              {getStudentInitials(s.name)}
-                            </div>
-                          )}
+                          <div className="h-9 w-9 rounded-lg bg-emerald-50 text-emerald-800 border border-slate-200 flex items-center justify-center text-[11px] font-bold shrink-0">
+                            {getStudentInitials(s.name)}
+                          </div>
                           <span className="truncate">{s.name}</span>
                         </div>
                       </td>
-                      <td className="py-3 px-4 font-mono tabular-nums text-xs text-slate-700">{s.nisn}</td>
+                      <td className="py-3 px-4">
+                        <p className="font-mono tabular-nums text-xs text-slate-700">{s.nisn}</p>
+                        {s.parentPhone && (
+                          <p className="font-mono tabular-nums text-[11px] text-emerald-700 mt-0.5">
+                            WA: {s.parentPhone}
+                          </p>
+                        )}
+                      </td>
                       <td className="py-3 px-4 text-xs font-medium text-slate-700">{s.className}</td>
                       <td className="py-3 px-4 hidden sm:table-cell text-xs text-slate-600">{s.gender}</td>
                       <td className="py-3 px-4 hidden md:table-cell text-xs capitalize text-slate-600">{s.status}</td>
@@ -823,50 +728,6 @@ export function StudentsView({
                   {studentFormError}
                 </div>
               )}
-              {/* Foto Siswa Perorang */}
-              <div className="flex items-center gap-4 pb-1">
-                <div className="h-16 w-16 rounded-xl border border-slate-200 bg-emerald-50 text-emerald-800 overflow-hidden flex items-center justify-center shrink-0">
-                  {sPhotoUrl ? (
-                    <img
-                      src={sPhotoUrl}
-                      alt="Pratinjau foto siswa"
-                      className="h-full w-full object-cover object-top"
-                    />
-                  ) : (
-                    <Camera className="h-6 w-6 text-emerald-700/70" />
-                  )}
-                </div>
-                <div className="space-y-1.5 min-w-0">
-                  <p className="text-xs font-medium text-slate-700">Foto Siswa (Opsional)</p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      ref={modalPhotoInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={(e) => void handleModalPhotoChange(e)}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      disabled={sPhotoProcessing}
-                      onClick={() => modalPhotoInputRef.current?.click()}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
-                    >
-                      <Camera className="h-3.5 w-3.5" />
-                      {sPhotoProcessing ? 'Memproses...' : sPhotoUrl ? 'Ganti Foto' : 'Pilih Foto'}
-                    </button>
-                    {sPhotoUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setSPhotoUrl('')}
-                        className="min-h-[34px] px-2.5 rounded-lg text-xs font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
-                      >
-                        Hapus
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">NISN</label>
                 <input
@@ -918,6 +779,22 @@ export function StudentsView({
                     ))}
                   </select>
                 </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  No. WhatsApp Orang Tua (Opsional)
+                </label>
+                <input
+                  type="tel"
+                  maxLength={FIELD_LIMITS.maxParentPhone}
+                  value={sParentPhone}
+                  onChange={(e) => setSParentPhone(e.target.value)}
+                  placeholder="Contoh: 085187905259"
+                  className="w-full min-h-[44px] rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Digunakan untuk tombol kirim notifikasi datang/pulang langsung ke WhatsApp.
+                </p>
               </div>
               {editingStudent && (
                 <div>
@@ -1099,27 +976,12 @@ export function StudentsView({
           </div>
         </div>
       )}
-      {/* Hidden input for quick per-row student photo upload */}
-      <input
-        ref={quickPhotoInputRef}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        onChange={(e) => void handleQuickPhotoChange(e)}
-        className="hidden"
-      />
       {/* Modal: Impor Siswa Excel / CSV */}
       <ImportStudentsModal
         open={importModalOpen}
         onClose={() => setImportModalOpen(false)}
         classes={classes}
         onImport={onBulkImport}
-      />
-      {/* Modal: Upload Foto Siswa Kolektif */}
-      <BulkPhotoModal
-        open={bulkPhotoModalOpen}
-        onClose={() => setBulkPhotoModalOpen(false)}
-        students={students}
-        onUploadPhotos={onBulkUploadPhotos}
       />
     </div>
   );

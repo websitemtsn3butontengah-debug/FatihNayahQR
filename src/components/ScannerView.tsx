@@ -10,6 +10,7 @@ import {
   Search,
   Volume2,
   VolumeX,
+  MessageCircle,
 } from 'lucide-react';
 import type { AttendanceRecord, Madrasah, Student } from '../types';
 import {
@@ -18,6 +19,7 @@ import {
   playScanBeep,
   STATUS_META,
 } from '../utils/attendance';
+import { buildParentAttendanceWaUrl } from '../utils/whatsapp';
 
 export type ScanMode = 'masuk' | 'pulang';
 
@@ -26,7 +28,7 @@ interface ScanOutcome {
   title: string;
   subtitle: string;
   time: string;
-  photoUrl?: string;
+  waUrl?: string | null;
 }
 
 interface ScannerViewProps {
@@ -117,7 +119,16 @@ export function ScannerView({
             title: `${student.name} — ${res.statusLabel}`,
             subtitle: `Kelas ${student.className} · NISN ${student.nisn} · Absen masuk tercatat.`,
             time: res.time,
-            photoUrl: student.photoUrl,
+            waUrl: buildParentAttendanceWaUrl({
+              phone: student.parentPhone,
+              madrasahName: madrasah.name,
+              studentName: student.name,
+              className: student.className,
+              date: todayDate,
+              eventType: 'masuk',
+              statusLabel: `${res.statusLabel} (Masuk)`,
+              time: res.time,
+            }),
           });
         } else if (res.outcome === 'checked_out') {
           if (soundEnabled) playScanBeep('success');
@@ -126,7 +137,16 @@ export function ScannerView({
             title: `${student.name} — Pulang Tercatat`,
             subtitle: `Kelas ${student.className} · NISN ${student.nisn} · Absen pulang berhasil.`,
             time: res.time,
-            photoUrl: student.photoUrl,
+            waUrl: buildParentAttendanceWaUrl({
+              phone: student.parentPhone,
+              madrasahName: madrasah.name,
+              studentName: student.name,
+              className: student.className,
+              date: todayDate,
+              eventType: 'pulang',
+              statusLabel: 'Pulang',
+              time: res.time,
+            }),
           });
         } else if (res.outcome === 'already_in') {
           if (soundEnabled) playScanBeep('warning');
@@ -135,7 +155,16 @@ export function ScannerView({
             title: `${student.name} sudah absen masuk`,
             subtitle: `Kelas ${student.className} · Tercatat pukul ${res.time} (${res.statusLabel}).`,
             time: res.time,
-            photoUrl: student.photoUrl,
+            waUrl: buildParentAttendanceWaUrl({
+              phone: student.parentPhone,
+              madrasahName: madrasah.name,
+              studentName: student.name,
+              className: student.className,
+              date: todayDate,
+              eventType: 'masuk',
+              statusLabel: `${res.statusLabel} (Masuk)`,
+              time: res.time,
+            }),
           });
         } else {
           if (soundEnabled) playScanBeep('warning');
@@ -144,7 +173,16 @@ export function ScannerView({
             title: `${student.name} sudah absen pulang`,
             subtitle: `Kelas ${student.className} · Tercatat pulang pukul ${res.time}.`,
             time: res.time,
-            photoUrl: student.photoUrl,
+            waUrl: buildParentAttendanceWaUrl({
+              phone: student.parentPhone,
+              madrasahName: madrasah.name,
+              studentName: student.name,
+              className: student.className,
+              date: todayDate,
+              eventType: 'pulang',
+              statusLabel: 'Pulang',
+              time: res.time,
+            }),
           });
         }
       } catch (err) {
@@ -453,13 +491,7 @@ export function ScannerView({
                     : 'border-rose-200 bg-rose-50 text-rose-950'
                 }`}
               >
-                {lastOutcome.photoUrl ? (
-                  <img
-                    src={lastOutcome.photoUrl}
-                    alt={lastOutcome.title}
-                    className="h-12 w-12 rounded-lg object-cover object-top border border-white shadow-sm shrink-0 bg-white"
-                  />
-                ) : lastOutcome.kind === 'success' ? (
+                {lastOutcome.kind === 'success' ? (
                   <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
                 ) : (
                   <AlertCircle
@@ -474,6 +506,17 @@ export function ScannerView({
                     <span className="text-xs font-mono tabular-nums shrink-0">{lastOutcome.time}</span>
                   </div>
                   <p className="text-xs opacity-85 mt-0.5">{lastOutcome.subtitle}</p>
+                  {lastOutcome.waUrl && (
+                    <a
+                      href={lastOutcome.waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2.5 min-h-[34px] inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      Kirim Notifikasi WA Ortu
+                    </a>
+                  )}
                 </div>
               </div>
             )}
@@ -555,6 +598,18 @@ export function ScannerView({
               <div className="divide-y divide-slate-100 max-h-[380px] overflow-y-auto">
                 {recentToday.map((rec) => {
                   const meta = STATUS_META[rec.status];
+                  const student = students.find((s) => s.id === rec.studentId);
+                  const isPulangView = scanMode === 'pulang' && Boolean(rec.checkOutTime);
+                  const waUrl = buildParentAttendanceWaUrl({
+                    phone: student?.parentPhone,
+                    madrasahName: madrasah.name,
+                    studentName: rec.studentName,
+                    className: rec.className,
+                    date: todayDate,
+                    eventType: isPulangView ? 'pulang' : 'masuk',
+                    statusLabel: isPulangView ? 'Pulang' : `${meta.label} (Masuk)`,
+                    time: isPulangView ? rec.checkOutTime : rec.checkInTime || undefined,
+                  });
                   return (
                     <div key={rec.id} className="px-5 py-3 flex items-center justify-between gap-3">
                       <div className="min-w-0">
@@ -564,13 +619,27 @@ export function ScannerView({
                           {rec.checkOutTime ? ` · Pulang ${rec.checkOutTime}` : ''}
                         </p>
                       </div>
-                      <div className="text-right shrink-0">
-                        <span className={`text-xs font-semibold ${meta.textClass}`}>
-                          {meta.label}
-                        </span>
-                        <p className="text-xs font-mono tabular-nums text-slate-500">
-                          {scanMode === 'pulang' && rec.checkOutTime ? rec.checkOutTime : rec.checkInTime || '--:--'}
-                        </p>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        {waUrl && (
+                          <a
+                            href={waUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Kirim notifikasi ke WhatsApp orang tua"
+                            aria-label={`Kirim WA ke orang tua ${rec.studentName}`}
+                            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                          </a>
+                        )}
+                        <div className="text-right">
+                          <span className={`text-xs font-semibold ${meta.textClass}`}>
+                            {meta.label}
+                          </span>
+                          <p className="text-xs font-mono tabular-nums text-slate-500">
+                            {isPulangView ? rec.checkOutTime : rec.checkInTime || '--:--'}
+                          </p>
+                        </div>
                       </div>
                     </div>
                   );

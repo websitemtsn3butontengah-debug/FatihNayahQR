@@ -190,7 +190,7 @@ service cloud.firestore {
 
     function isValidStudent(data) {
       return data.keys().hasAll(['nisn', 'name', 'gender', 'classId', 'className', 'qrCode', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['nisn', 'name', 'gender', 'classId', 'className', 'qrCode', 'status', 'photoUrl', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['nisn', 'name', 'gender', 'classId', 'className', 'qrCode', 'status', 'photoUrl', 'parentPhone', 'createdBy', 'createdAt', 'updatedAt']) &&
         isValidString(data.nisn, 4, 24) &&
         data.nisn.matches('^[a-zA-Z0-9_\\-]+$') &&
         isValidString(data.name, 2, 100) &&
@@ -205,6 +205,11 @@ service cloud.firestore {
           data.photoUrl is string &&
           data.photoUrl.size() <= 35000 &&
           (data.photoUrl.size() == 0 || data.photoUrl.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'))
+        )) &&
+        (!('parentPhone' in data) || (
+          data.parentPhone is string &&
+          data.parentPhone.size() <= 20 &&
+          data.parentPhone.matches('^(|[0-9+\\-\\s()]{7,20})$')
         )) &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
@@ -427,7 +432,7 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           existsAfter(/databases/$(database)/documents/madrasahs/$(madrasahId)/classes/$(incoming().classId)) &&
           isMadrasahAdmin(madrasahId) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['nisn', 'name', 'gender', 'classId', 'className', 'qrCode', 'status', 'photoUrl', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['nisn', 'name', 'gender', 'classId', 'className', 'qrCode', 'status', 'photoUrl', 'parentPhone', 'updatedAt']);
 
         allow delete: if isValidId(madrasahId) && isValidId(studentId) && isMadrasahAdmin(madrasahId);
       }

@@ -158,7 +158,7 @@ export function ImportStudentsModal({
               1. Unduh template data siswa
             </p>
             <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-              Isi kolom <span className="font-medium text-slate-900">NISN · Nama Lengkap · Jenis Kelamin (L/P) · Kelas · Status</span>. Kelas baru akan dibuat otomatis saat impor.
+              Isi kolom <span className="font-medium text-slate-900">NISN · Nama Lengkap · Jenis Kelamin (L/P) · Kelas · Status · No. WA Orang Tua (opsional)</span>. Kelas baru akan dibuat otomatis saat impor.
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button
@@ -269,6 +269,7 @@ export function ImportStudentsModal({
                         <th className="py-2 px-3">Nama Siswa</th>
                         <th className="py-2 px-3">JK</th>
                         <th className="py-2 px-3">Kelas</th>
+                        <th className="py-2 px-3">WA Ortu</th>
                         <th className="py-2 px-3">Status Baca</th>
                       </tr>
                     </thead>
@@ -289,6 +290,7 @@ export function ImportStudentsModal({
                           </td>
                           <td className="py-2 px-3 text-slate-700">{row.gender}</td>
                           <td className="py-2 px-3 text-slate-700">{row.className || '-'}</td>
+                          <td className="py-2 px-3 font-mono tabular-nums text-slate-600">{row.parentPhone || '-'}</td>
                           <td className="py-2 px-3">
                             {row.error ? (
                               <span className="text-rose-700 font-medium">{row.error}</span>

@@ -10,6 +10,7 @@ export interface ParsedImportRow {
   className: string;
   classId: string;
   status: StudentStatus;
+  parentPhone?: string;
   error: string | null;
 }
 
@@ -71,21 +72,23 @@ function hasAnyHeader(headers: string[], aliases: string[]): boolean {
 }
 
 export function downloadStudentTemplateXlsx(): void {
-  const headers = ['NISN', 'Nama Lengkap', 'Jenis Kelamin (L/P)', 'Kelas', 'Status'];
+  const headers = ['NISN', 'Nama Lengkap', 'Jenis Kelamin (L/P)', 'Kelas', 'Status', 'No. WA Orang Tua'];
   const sampleRows = [
-    ['0091234001', 'Aisyah Rahmadani', 'P', 'VII-A', 'aktif'],
-    ['0091234002', 'Muhammad Fadil Pratama', 'L', 'VII-A', 'aktif'],
-    ['0081234003', 'Hafiz Maulana', 'L', 'VIII-A', 'aktif'],
+    ['0091234001', 'Aisyah Rahmadani', 'P', 'VII-A', 'aktif', '085187900001'],
+    ['0091234002', 'Muhammad Fadil Pratama', 'L', 'VII-A', 'aktif', '085187900002'],
+    ['0081234003', 'Hafiz Maulana', 'L', 'VIII-A', 'aktif', ''],
   ];
 
   const ws = XLSX.utils.aoa_to_sheet([headers, ...sampleRows]);
 
-  // Force NISN column as text format so Excel preserves leading zeros
+  // Force NISN and phone columns as text format so Excel preserves leading zeros
   for (let r = 1; r <= 200; r += 1) {
-    const cellRef = XLSX.utils.encode_cell({ r, c: 0 });
-    if (ws[cellRef]) {
-      ws[cellRef].t = 's';
-      ws[cellRef].z = '@';
+    for (const colIdx of [0, 5]) {
+      const cellRef = XLSX.utils.encode_cell({ r, c: colIdx });
+      if (ws[cellRef]) {
+        ws[cellRef].t = 's';
+        ws[cellRef].z = '@';
+      }
     }
   }
 
@@ -95,6 +98,7 @@ export function downloadStudentTemplateXlsx(): void {
     { wch: 22 },
     { wch: 12 },
     { wch: 12 },
+    { wch: 20 },
   ];
 
   const guideSheet = XLSX.utils.aoa_to_sheet([
@@ -104,7 +108,8 @@ export function downloadStudentTemplateXlsx(): void {
     ['3. Kolom Jenis Kelamin diisi L (Laki-laki) atau P (Perempuan).'],
     ['4. Kolom Kelas diisi nama rombel (contoh: VII-A, VIII-B, IX-A). Kelas baru otomatis dibuat saat impor.'],
     ['5. Kolom Status bersifat opsional (aktif, lulus, atau pindah). Jika kosong otomatis aktif.'],
-    ['6. Anda boleh menghapus baris contoh sebelum mengunggah file ini.'],
+    ['6. Kolom No. WA Orang Tua bersifat opsional (format teks, contoh: 085187905259 atau 6285187905259).'],
+    ['7. Anda boleh menghapus baris contoh sebelum mengunggah file ini.'],
   ]);
   guideSheet['!cols'] = [{ wch: 95 }];
 
@@ -117,10 +122,10 @@ export function downloadStudentTemplateXlsx(): void {
 
 export function downloadStudentTemplateCsv(): void {
   const lines = [
-    'NISN,Nama Lengkap,Jenis Kelamin (L/P),Kelas,Status',
-    '0091234001,Aisyah Rahmadani,P,VII-A,aktif',
-    '0091234002,Muhammad Fadil Pratama,L,VII-A,aktif',
-    '0081234003,Hafiz Maulana,L,VIII-A,aktif',
+    'NISN,Nama Lengkap,Jenis Kelamin (L/P),Kelas,Status,No. WA Orang Tua',
+    '0091234001,Aisyah Rahmadani,P,VII-A,aktif,085187900001',
+    '0091234002,Muhammad Fadil Pratama,L,VII-A,aktif,085187900002',
+    '0081234003,Hafiz Maulana,L,VIII-A,aktif,',
   ];
   const blob = new Blob(['\uFEFF' + lines.join('\n')], {
     type: 'text/csv;charset=utf-8;',
@@ -140,6 +145,19 @@ const NAME_ALIASES = ['nama lengkap', 'nama', 'nama siswa', 'student name'];
 const GENDER_ALIASES = ['jenis kelamin (l/p)', 'jenis kelamin', 'jk', 'gender', 'kelamin', 'l/p'];
 const CLASS_ALIASES = ['kelas', 'rombel', 'nama kelas', 'class'];
 const STATUS_ALIASES = ['status', 'status siswa'];
+const PHONE_ALIASES = [
+  'no. wa orang tua',
+  'no wa orang tua',
+  'no wa ortu',
+  'wa orang tua',
+  'wa ortu',
+  'no hp ortu',
+  'no hp orang tua',
+  'no hp',
+  'telepon ortu',
+  'whatsapp',
+  'phone',
+];
 
 export async function parseStudentImportFile(
   file: File,
@@ -188,6 +206,7 @@ export async function parseStudentImportFile(
     const rawGender = findColumnValue(record, GENDER_ALIASES);
     const rawClass = findColumnValue(record, CLASS_ALIASES);
     const rawStatus = findColumnValue(record, STATUS_ALIASES);
+    const rawPhone = findColumnValue(record, PHONE_ALIASES);
 
     // Skip completely empty rows
     if (!rawNisn && !rawName && !rawGender && !rawClass) {
@@ -200,6 +219,11 @@ export async function parseStudentImportFile(
     const mappedGender = mapGender(rawGender);
     const cleanClassName = clipString(rawClass, FIELD_LIMITS.maxClassName);
     const mappedStatus = mapStatus(rawStatus);
+    const cleanPhone = rawPhone
+      .replace(/^'+/, '')
+      .trim()
+      .replace(/[^\d+\-\s()]/g, '')
+      .slice(0, FIELD_LIMITS.maxParentPhone);
 
     const matchedExisting = existingClassesByName.get(cleanClassName.toLowerCase());
     const classId = matchedExisting
@@ -218,6 +242,8 @@ export async function parseStudentImportFile(
       error = 'Jenis kelamin harus L atau P';
     } else if (!cleanClassName) {
       error = 'Kolom kelas wajib diisi';
+    } else if (cleanPhone && !FIELD_LIMITS.parentPhonePattern.test(cleanPhone)) {
+      error = 'Format No. WA Ortu tidak valid (7–20 karakter angka)';
     }
 
     if (!error) {
@@ -232,6 +258,7 @@ export async function parseStudentImportFile(
       className: finalClassName,
       classId,
       status: mappedStatus,
+      ...(cleanPhone ? { parentPhone: cleanPhone } : {}),
       error,
     });
   });

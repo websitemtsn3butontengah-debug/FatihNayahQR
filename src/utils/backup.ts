@@ -58,6 +58,7 @@ export interface BackupPayload {
     className: string;
     qrCode: string;
     status: StudentStatus;
+    parentPhone?: string;
   }[];
   attendance: {
     id: string;
@@ -128,6 +129,7 @@ export async function fetchAllMadrasahDataForBackup(
         className: data.className,
         qrCode: data.qrCode,
         status: data.status,
+        ...(data.parentPhone ? { parentPhone: data.parentPhone } : {}),
       };
     })
     .sort((a, b) => a.className.localeCompare(b.className) || a.name.localeCompare(b.name));
@@ -225,18 +227,20 @@ export function downloadBackupExcel(payload: BackupPayload): string {
 
   // Sheet 3: Data Siswa
   const studentRows = [
-    ['NISN', 'Nama Lengkap', 'Jenis Kelamin', 'Kelas', 'Status', 'Kode QR'],
-    ...payload.students.map((s) => [s.nisn, s.name, s.gender, s.className, s.status, s.qrCode]),
+    ['NISN', 'Nama Lengkap', 'Jenis Kelamin', 'Kelas', 'Status', 'No. WA Orang Tua', 'Kode QR'],
+    ...payload.students.map((s) => [s.nisn, s.name, s.gender, s.className, s.status, s.parentPhone || '', s.qrCode]),
   ];
   const studentSheet = XLSX.utils.aoa_to_sheet(studentRows);
   for (let r = 1; r <= payload.students.length; r += 1) {
-    const cellRef = XLSX.utils.encode_cell({ r, c: 0 });
-    if (studentSheet[cellRef]) {
-      studentSheet[cellRef].t = 's';
-      studentSheet[cellRef].z = '@';
+    for (const colIdx of [0, 5]) {
+      const cellRef = XLSX.utils.encode_cell({ r, c: colIdx });
+      if (studentSheet[cellRef]) {
+        studentSheet[cellRef].t = 's';
+        studentSheet[cellRef].z = '@';
+      }
     }
   }
-  studentSheet['!cols'] = [{ wch: 16 }, { wch: 30 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 30 }];
+  studentSheet['!cols'] = [{ wch: 16 }, { wch: 30 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 20 }, { wch: 30 }];
   XLSX.utils.book_append_sheet(wb, studentSheet, 'Data Siswa');
 
   // Sheet 4: Riwayat Absensi
@@ -401,6 +405,12 @@ export async function restoreBackupToMadrasah(
         const status: StudentStatus =
           s.status === 'lulus' || s.status === 'pindah' ? s.status : 'aktif';
 
+        const cleanPhone =
+          typeof s.parentPhone === 'string' &&
+          FIELD_LIMITS.parentPhonePattern.test(s.parentPhone.trim())
+            ? s.parentPhone.trim().slice(0, FIELD_LIMITS.maxParentPhone)
+            : '';
+
         if (existingStudentIds.has(s.id)) {
           batch.update(ref, {
             nisn: clipString(s.nisn, FIELD_LIMITS.maxNisn),
@@ -410,6 +420,7 @@ export async function restoreBackupToMadrasah(
             className: clipString(s.className, FIELD_LIMITS.maxClassName),
             qrCode,
             status,
+            ...(s.parentPhone !== undefined ? { parentPhone: cleanPhone } : {}),
             updatedAt: now,
           });
         } else {
@@ -421,6 +432,7 @@ export async function restoreBackupToMadrasah(
             className: clipString(s.className, FIELD_LIMITS.maxClassName),
             qrCode,
             status,
+            ...(cleanPhone ? { parentPhone: cleanPhone } : {}),
             createdBy: actorUid,
             createdAt: now,
             updatedAt: now,

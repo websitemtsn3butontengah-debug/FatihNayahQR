@@ -9,7 +9,9 @@ import {
   collection,
   deleteDoc,
   doc,
+  getCountFromServer,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -64,6 +66,7 @@ import {
   extractGradeFromClassName,
   type ParsedImportRow,
 } from './utils/studentImport';
+import { readCatalogCache, writeCatalogCache } from './utils/localCache';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginView } from './components/LoginView';
 import { OnboardingView } from './components/OnboardingView';
@@ -106,7 +109,26 @@ function FatihNayahQRApp() {
   const [onboardingSubmitting, setOnboardingSubmitting] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
+  const [catalogRefreshing, setCatalogRefreshing] = useState(false);
+  const [reportsRefreshing, setReportsRefreshing] = useState(false);
+  const [weeklyPastRecords, setWeeklyPastRecords] = useState<AttendanceRecord[]>([]);
+  const [weeklyRefreshing, setWeeklyRefreshing] = useState(false);
+  const [pendingCountOverride, setPendingCountOverride] = useState(0);
   const [toast, setToast] = useState<ToastState | null>(null);
+
+  const reportCacheRef = React.useRef<Map<string, AttendanceRecord[]>>(new Map());
+  const catalogVersionLoadedRef = React.useRef<string | null>(null);
+  const pendingLocalMutationAtRef = React.useRef<number>(0);
+  const classesRef = React.useRef<ClassRoom[]>([]);
+  const studentsRef = React.useRef<Student[]>([]);
+
+  useEffect(() => {
+    classesRef.current = classes;
+  }, [classes]);
+
+  useEffect(() => {
+    studentsRef.current = students;
+  }, [students]);
 
   const todayDate = getTodayDateString();
   const activeMadrasahId = profile?.madrasahId || null;
@@ -145,6 +167,11 @@ function FatihNayahQRApp() {
         setStudents([]);
         setTodayRecords([]);
         setReportRecords([]);
+        setWeeklyPastRecords([]);
+        setPendingCountOverride(0);
+        reportCacheRef.current.clear();
+        catalogVersionLoadedRef.current = null;
+        pendingLocalMutationAtRef.current = 0;
       } else {
         setProfileLoaded(false);
         setMadrasahLoaded(false);
@@ -342,51 +369,139 @@ function FatihNayahQRApp() {
     profile?.displayName,
   ]);
 
-  // Classes real-time listener (bounded)
+  const madrasahVersionMillis = madrasah?.updatedAt?.toMillis?.() ?? null;
+
+  const commitLocalCatalog = useCallback(
+    (nextClasses: ClassRoom[], nextStudents: Student[]) => {
+      const sortedClasses = [...nextClasses].sort((a, b) => a.name.localeCompare(b.name));
+      const sortedStudents = [...nextStudents].sort((a, b) => a.name.localeCompare(b.name));
+      classesRef.current = sortedClasses;
+      studentsRef.current = sortedStudents;
+      setClasses(sortedClasses);
+      setStudents(sortedStudents);
+      if (activeMadrasahId) {
+        void writeCatalogCache(
+          activeMadrasahId,
+          madrasahVersionMillis ?? 0,
+          sortedClasses,
+          sortedStudents
+        );
+      }
+    },
+    [activeMadrasahId, madrasahVersionMillis]
+  );
+
+  const touchMadrasahCatalog = useCallback(
+    async (markLocalOptimistic = false) => {
+      if (!activeMadrasahId || !isAdmin) return;
+      if (markLocalOptimistic) {
+        pendingLocalMutationAtRef.current = Date.now();
+      }
+      try {
+        await updateDoc(doc(db, 'madrasahs', activeMadrasahId), {
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        pendingLocalMutationAtRef.current = 0;
+        console.warn('Gagal memperbarui penanda versi katalog:', err);
+      }
+    },
+    [activeMadrasahId, isAdmin]
+  );
+
+  const refreshCatalog = useCallback(
+    async (force = false) => {
+      if (!authReady || !uid || !activeMadrasahId || !isActiveMember) return;
+      const versionMillis = madrasahVersionMillis ?? 0;
+      const versionKey = `${activeMadrasahId}:${versionMillis}`;
+
+      if (force) {
+        pendingLocalMutationAtRef.current = 0;
+      } else if (versionMillis > 0) {
+        const cached = await readCatalogCache(activeMadrasahId);
+        if (cached && cached.versionMillis === versionMillis) {
+          classesRef.current = cached.classes;
+          studentsRef.current = cached.students;
+          setClasses(cached.classes);
+          setStudents(cached.students);
+          catalogVersionLoadedRef.current = versionKey;
+          return;
+        }
+      }
+
+      setCatalogRefreshing(true);
+      try {
+        const classesPath = `madrasahs/${activeMadrasahId}/classes`;
+        const studentsPath = `madrasahs/${activeMadrasahId}/students`;
+        const [classesSnap, studentsSnap] = await Promise.all([
+          getDocs(query(collection(db, classesPath), limit(100))),
+          getDocs(query(collection(db, studentsPath), limit(500))),
+        ]);
+        const nextClasses = classesSnap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<ClassRoom, 'id'>) }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        const nextStudents = studentsSnap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Student, 'id'>) }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        classesRef.current = nextClasses;
+        studentsRef.current = nextStudents;
+        setClasses(nextClasses);
+        setStudents(nextStudents);
+        catalogVersionLoadedRef.current = versionKey;
+        await writeCatalogCache(activeMadrasahId, versionMillis, nextClasses, nextStudents);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, `madrasahs/${activeMadrasahId}/students`);
+      } finally {
+        setCatalogRefreshing(false);
+      }
+    },
+    [authReady, uid, activeMadrasahId, isActiveMember, madrasahVersionMillis]
+  );
+
+  // Sync classes & students via IndexedDB cache keyed by madrasah.updatedAt
   useEffect(() => {
     if (!authReady || !uid || !activeMadrasahId || !isActiveMember) {
       setClasses([]);
-      return;
-    }
-    const path = `madrasahs/${activeMadrasahId}/classes`;
-    const q = query(collection(db, path), limit(100));
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<ClassRoom, 'id'>) }))
-          .sort((a, b) => a.name.localeCompare(b.name));
-        setClasses(list);
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, path);
-      }
-    );
-    return unsub;
-  }, [authReady, uid, activeMadrasahId, isActiveMember]);
-
-  // Students real-time listener (bounded)
-  useEffect(() => {
-    if (!authReady || !uid || !activeMadrasahId || !isActiveMember) {
       setStudents([]);
+      catalogVersionLoadedRef.current = null;
       return;
     }
-    const path = `madrasahs/${activeMadrasahId}/students`;
-    const q = query(collection(db, path), limit(500));
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<Student, 'id'>) }))
-          .sort((a, b) => a.name.localeCompare(b.name));
-        setStudents(list);
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, path);
-      }
-    );
-    return unsub;
-  }, [authReady, uid, activeMadrasahId, isActiveMember]);
+    if (!madrasahLoaded || !madrasah) return;
+
+    const versionMillis = madrasahVersionMillis ?? 0;
+    const versionKey = `${activeMadrasahId}:${versionMillis}`;
+    if (catalogVersionLoadedRef.current === versionKey) return;
+
+    // Advance cache token locally after this device's own admin edit (saves re-reading all students)
+    if (
+      pendingLocalMutationAtRef.current > 0 &&
+      Date.now() - pendingLocalMutationAtRef.current < 15000 &&
+      versionMillis > 0 &&
+      catalogVersionLoadedRef.current !== null &&
+      catalogVersionLoadedRef.current.startsWith(`${activeMadrasahId}:`)
+    ) {
+      pendingLocalMutationAtRef.current = 0;
+      catalogVersionLoadedRef.current = versionKey;
+      void writeCatalogCache(
+        activeMadrasahId,
+        versionMillis,
+        classesRef.current,
+        studentsRef.current
+      );
+      return;
+    }
+
+    void refreshCatalog(false);
+  }, [
+    authReady,
+    uid,
+    activeMadrasahId,
+    isActiveMember,
+    madrasahLoaded,
+    madrasah,
+    madrasahVersionMillis,
+    refreshCatalog,
+  ]);
 
   // Today's attendance real-time listener (bounded)
   useEffect(() => {
@@ -416,33 +531,109 @@ function FatihNayahQRApp() {
     return unsub;
   }, [authReady, uid, activeMadrasahId, isActiveMember, todayDate]);
 
-  // Report 7-day real-time listener (only active when viewing Reports)
+  // Shared 7-day cached one-time fetch (reused by both Dashboard chart and Reports view)
   const reportDates = useMemo(() => getPastNDates(7, selectedReportDate), [selectedReportDate]);
+  const weeklyDates = useMemo(() => getPastNDates(7, todayDate), [todayDate]);
+
+  const fetchPastSevenDayRecords = useCallback(
+    async (endDate: string, force = false): Promise<AttendanceRecord[] | null> => {
+      if (!authReady || !uid || !activeMadrasahId || !isActiveMember) return null;
+      const cacheKey = `${activeMadrasahId}:${endDate}`;
+      if (!force) {
+        const cached = reportCacheRef.current.get(cacheKey);
+        if (cached) return cached;
+      }
+      const pastOnlyDates = getPastNDates(7, endDate).filter((d) => d !== todayDate);
+      if (pastOnlyDates.length === 0) {
+        reportCacheRef.current.set(cacheKey, []);
+        return [];
+      }
+      const path = `madrasahs/${activeMadrasahId}/attendance`;
+      const snap = await getDocs(
+        query(collection(db, path), where('date', 'in', pastOnlyDates), limit(1500))
+      );
+      const list = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<AttendanceRecord, 'id'>),
+      }));
+      if (reportCacheRef.current.size >= 12) {
+        const oldestKey = reportCacheRef.current.keys().next().value;
+        if (oldestKey) reportCacheRef.current.delete(oldestKey);
+      }
+      reportCacheRef.current.set(cacheKey, list);
+      return list;
+    },
+    [authReady, uid, activeMadrasahId, isActiveMember, todayDate]
+  );
+
+  const refreshReports = useCallback(
+    async (force = false) => {
+      if (!authReady || !uid || !activeMadrasahId || !isActiveMember) return;
+      const path = `madrasahs/${activeMadrasahId}/attendance`;
+      setReportsRefreshing(true);
+      try {
+        const list = await fetchPastSevenDayRecords(selectedReportDate, force);
+        if (list !== null) {
+          setReportRecords(list);
+          if (selectedReportDate === todayDate) {
+            setWeeklyPastRecords(list);
+          }
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      } finally {
+        setReportsRefreshing(false);
+      }
+    },
+    [authReady, uid, activeMadrasahId, isActiveMember, selectedReportDate, todayDate, fetchPastSevenDayRecords]
+  );
+
+  const refreshWeekly = useCallback(
+    async (force = false) => {
+      if (!authReady || !uid || !activeMadrasahId || !isActiveMember) return;
+      const path = `madrasahs/${activeMadrasahId}/attendance`;
+      setWeeklyRefreshing(true);
+      try {
+        const list = await fetchPastSevenDayRecords(todayDate, force);
+        if (list !== null) {
+          setWeeklyPastRecords(list);
+          if (selectedReportDate === todayDate) {
+            setReportRecords(list);
+          }
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      } finally {
+        setWeeklyRefreshing(false);
+      }
+    },
+    [authReady, uid, activeMadrasahId, isActiveMember, todayDate, selectedReportDate, fetchPastSevenDayRecords]
+  );
+
   useEffect(() => {
     if (!authReady || !uid || !activeMadrasahId || !isActiveMember || activeView !== 'reports') {
       return;
     }
-    const path = `madrasahs/${activeMadrasahId}/attendance`;
-    const q = query(
-      collection(db, path),
-      where('date', 'in', reportDates),
-      limit(1500)
-    );
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<AttendanceRecord, 'id'>),
-        }));
-        setReportRecords(list);
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, path);
-      }
-    );
-    return unsub;
-  }, [authReady, uid, activeMadrasahId, isActiveMember, activeView, reportDates]);
+    void refreshReports(false);
+  }, [authReady, uid, activeMadrasahId, isActiveMember, activeView, refreshReports]);
+
+  useEffect(() => {
+    if (!authReady || !uid || !activeMadrasahId || !isActiveMember || activeView !== 'dashboard') {
+      return;
+    }
+    void refreshWeekly(false);
+  }, [authReady, uid, activeMadrasahId, isActiveMember, activeView, refreshWeekly]);
+
+  const displayedReportRecords = useMemo(() => {
+    const includesToday = reportDates.includes(todayDate);
+    const pastOnly = reportRecords.filter((r) => r.date !== todayDate);
+    return includesToday ? [...pastOnly, ...todayRecords] : pastOnly;
+  }, [reportDates, reportRecords, todayDate, todayRecords]);
+
+  const displayedWeeklyRecords = useMemo(() => {
+    const pastOnly = weeklyPastRecords.filter((r) => r.date !== todayDate);
+    return [...pastOnly, ...todayRecords];
+  }, [weeklyPastRecords, todayDate, todayRecords]);
 
   // Members listener (strictly super admin only: mtsn3butontengahmawasangka@gmail.com)
   useEffect(() => {
@@ -471,9 +662,9 @@ function FatihNayahQRApp() {
     return unsub;
   }, [authReady, uid, activeMadrasahId, isSuperAdmin, activeView]);
 
-  // All registered users listener (strictly super admin only: mtsn3butontengahmawasangka@gmail.com)
+  // All registered users listener (strictly super admin only & only active in Settings)
   useEffect(() => {
-    if (!authReady || !uid || !isSuperAdmin || !isActiveMember) {
+    if (!authReady || !uid || !isSuperAdmin || !isActiveMember || activeView !== 'settings') {
       setAllUsers([]);
       return;
     }
@@ -498,19 +689,40 @@ function FatihNayahQRApp() {
       }
     );
     return unsub;
-  }, [authReady, uid, isSuperAdmin, isActiveMember]);
+  }, [authReady, uid, isSuperAdmin, isActiveMember, activeView]);
 
-  const pendingAccessCount = useMemo(
-    () =>
-      isSuperAdmin
-        ? allUsers.filter(
-            (u) =>
-              u.email.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() &&
-              (u.accessStatus === 'pending' || !u.accessStatus)
-          ).length
-        : 0,
-    [allUsers, isSuperAdmin]
-  );
+  // Lightweight 1-read count outside Settings to keep pending badge accurate without full listener
+  useEffect(() => {
+    if (!authReady || !uid || !isSuperAdmin || !isActiveMember || activeView === 'settings') {
+      return;
+    }
+    let active = true;
+    void getCountFromServer(
+      query(collection(db, 'users'), where('accessStatus', '==', 'pending'))
+    )
+      .then((snap) => {
+        if (active) setPendingCountOverride(snap.data().count);
+      })
+      .catch((err) => {
+        console.warn('Gagal memuat jumlah antrean izin:', err);
+        if (active) setPendingCountOverride(0);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authReady, uid, isSuperAdmin, isActiveMember, activeView]);
+
+  const pendingAccessCount = useMemo(() => {
+    if (!isSuperAdmin) return 0;
+    if (activeView === 'settings') {
+      return allUsers.filter(
+        (u) =>
+          u.email.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() &&
+          (u.accessStatus === 'pending' || !u.accessStatus)
+      ).length;
+    }
+    return pendingCountOverride;
+  }, [allUsers, isSuperAdmin, activeView, pendingCountOverride]);
 
   // Auth Actions
   const handleSignIn = async () => {
@@ -716,6 +928,8 @@ function FatihNayahQRApp() {
     setSeeding(true);
     try {
       const res = await seedSampleMadrasahData(madrasah.id, madrasah.academicYear, user.uid);
+      await touchMadrasahCatalog();
+      await refreshCatalog(true);
       showToast('success', `Berhasil menambahkan ${res.classesCreated} kelas dan ${res.studentsCreated} siswa contoh.`);
     } catch (err) {
       showToast('error', formatReadableFirestoreError(err));
@@ -837,9 +1051,10 @@ function FatihNayahQRApp() {
     const docId = `${payload.date}_${payload.student.id}`;
     const docRef = doc(db, 'madrasahs', madrasah.id, 'attendance', docId);
     const existingRec =
-      reportRecords.find((r) => r.id === docId) ||
+      displayedReportRecords.find((r) => r.id === docId) ||
       todayRecords.find((r) => r.id === docId);
 
+    const safeNote = clipString(payload.note, FIELD_LIMITS.maxNote);
     try {
       if (existingRec) {
         await updateDoc(docRef, {
@@ -847,7 +1062,7 @@ function FatihNayahQRApp() {
           checkInTime: payload.checkInTime,
           checkOutTime: payload.checkOutTime,
           method: 'manual',
-          note: clipString(payload.note, FIELD_LIMITS.maxNote),
+          note: safeNote,
           recordedByName: actorName,
           updatedAt: serverTimestamp(),
         });
@@ -863,12 +1078,50 @@ function FatihNayahQRApp() {
           checkInTime: payload.checkInTime,
           checkOutTime: payload.checkOutTime,
           method: 'manual',
-          note: clipString(payload.note, FIELD_LIMITS.maxNote),
+          note: safeNote,
           recordedBy: user.uid,
           recordedByName: actorName,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+      }
+      if (payload.date !== todayDate) {
+        const updatedRecord: AttendanceRecord = {
+          id: docId,
+          studentId: payload.student.id,
+          nisn: payload.student.nisn,
+          studentName: payload.student.name,
+          classId: payload.student.classId,
+          className: payload.student.className,
+          date: payload.date,
+          status: payload.status,
+          checkInTime: payload.checkInTime,
+          checkOutTime: payload.checkOutTime,
+          method: 'manual',
+          note: safeNote,
+          recordedBy: existingRec?.recordedBy || user.uid,
+          recordedByName: actorName,
+        };
+        setReportRecords((prev) => [
+          ...prev.filter((r) => r.id !== docId),
+          updatedRecord,
+        ]);
+        if (weeklyDates.includes(payload.date)) {
+          setWeeklyPastRecords((prev) => [
+            ...prev.filter((r) => r.id !== docId),
+            updatedRecord,
+          ]);
+        }
+        for (const [key, list] of reportCacheRef.current.entries()) {
+          const [keyMadrasahId, keyEndDate] = key.split(':');
+          if (keyMadrasahId !== madrasah.id || !keyEndDate) continue;
+          if (getPastNDates(7, keyEndDate).includes(payload.date)) {
+            reportCacheRef.current.set(key, [
+              ...list.filter((r) => r.id !== docId),
+              updatedRecord,
+            ]);
+          }
+        }
       }
       showToast('success', `Status ${payload.student.name} disimpan (${STATUS_META[payload.status].label}).`);
     } catch (err) {
@@ -890,24 +1143,50 @@ function FatihNayahQRApp() {
     const ref = doc(db, 'madrasahs', madrasah.id, 'classes', classId);
     try {
       if (payload.id) {
-        await updateDoc(ref, {
+        const nextClass: ClassRoom = {
+          id: classId,
           name: clipString(payload.name, FIELD_LIMITS.maxClassName),
           grade: clipString(payload.grade, FIELD_LIMITS.maxGrade),
           homeroomTeacher: clipString(payload.homeroomTeacher, FIELD_LIMITS.maxDisplayName),
           academicYear: clipString(payload.academicYear, FIELD_LIMITS.maxAcademicYear),
+          createdBy: classesRef.current.find((c) => c.id === classId)?.createdBy || user.uid,
+        };
+        await updateDoc(ref, {
+          name: nextClass.name,
+          grade: nextClass.grade,
+          homeroomTeacher: nextClass.homeroomTeacher,
+          academicYear: nextClass.academicYear,
           updatedAt: serverTimestamp(),
         });
+        commitLocalCatalog(
+          [...classesRef.current.filter((c) => c.id !== classId), nextClass],
+          studentsRef.current
+        );
+        await touchMadrasahCatalog(true);
         showToast('success', `Kelas ${payload.name} diperbarui.`);
       } else {
-        await setDoc(ref, {
+        const nextClass: ClassRoom = {
+          id: classId,
           name: clipString(payload.name, FIELD_LIMITS.maxClassName),
           grade: clipString(payload.grade, FIELD_LIMITS.maxGrade),
           homeroomTeacher: clipString(payload.homeroomTeacher, FIELD_LIMITS.maxDisplayName),
           academicYear: clipString(payload.academicYear, FIELD_LIMITS.maxAcademicYear),
           createdBy: user.uid,
+        };
+        await setDoc(ref, {
+          name: nextClass.name,
+          grade: nextClass.grade,
+          homeroomTeacher: nextClass.homeroomTeacher,
+          academicYear: nextClass.academicYear,
+          createdBy: nextClass.createdBy,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        commitLocalCatalog(
+          [...classesRef.current.filter((c) => c.id !== classId), nextClass],
+          studentsRef.current
+        );
+        await touchMadrasahCatalog(true);
         showToast('success', `Kelas ${payload.name} ditambahkan.`);
       }
     } catch (err) {
@@ -925,6 +1204,11 @@ function FatihNayahQRApp() {
     }
     try {
       await deleteDoc(doc(db, 'madrasahs', madrasah.id, 'classes', cls.id));
+      commitLocalCatalog(
+        classesRef.current.filter((c) => c.id !== cls.id),
+        studentsRef.current
+      );
+      await touchMadrasahCatalog(true);
       showToast('success', `Kelas ${cls.name} dihapus.`);
     } catch (err) {
       showToast('error', formatReadableFirestoreError(err));
@@ -940,44 +1224,95 @@ function FatihNayahQRApp() {
     classId: string;
     className: string;
     status: StudentStatus;
-    photoUrl?: string;
+    parentPhone?: string;
   }) => {
     if (!madrasah || !user) return;
     const studentId = payload.id || `s-${sanitizeSlugId(payload.nisn, 'std')}`.slice(0, FIELD_LIMITS.maxId);
     const ref = doc(db, 'madrasahs', madrasah.id, 'students', studentId);
     const qrCode = buildStudentQrCode(madrasah.id, payload.nisn);
+    const cleanPhone =
+      payload.parentPhone !== undefined
+        ? payload.parentPhone.trim().slice(0, FIELD_LIMITS.maxParentPhone)
+        : undefined;
 
     try {
       if (payload.id) {
+        const existing = studentsRef.current.find((s) => s.id === studentId);
+        const safeNisn = clipString(payload.nisn, FIELD_LIMITS.maxNisn);
+        const safeName = clipString(payload.name, FIELD_LIMITS.maxDisplayName);
+        const safeClassName = clipString(payload.className, FIELD_LIMITS.maxClassName);
         const updatePayload: Record<string, unknown> = {
-          nisn: clipString(payload.nisn, FIELD_LIMITS.maxNisn),
-          name: clipString(payload.name, FIELD_LIMITS.maxDisplayName),
+          nisn: safeNisn,
+          name: safeName,
           gender: payload.gender,
           classId: payload.classId,
-          className: clipString(payload.className, FIELD_LIMITS.maxClassName),
+          className: safeClassName,
           qrCode,
           status: payload.status,
           updatedAt: serverTimestamp(),
         };
-        if (payload.photoUrl !== undefined) {
-          updatePayload.photoUrl = payload.photoUrl;
+        if (cleanPhone !== undefined) {
+          updatePayload.parentPhone = cleanPhone;
         }
         await updateDoc(ref, updatePayload);
-        showToast('success', `Data siswa ${payload.name} diperbarui.`);
-      } else {
-        await setDoc(ref, {
-          nisn: clipString(payload.nisn, FIELD_LIMITS.maxNisn),
-          name: clipString(payload.name, FIELD_LIMITS.maxDisplayName),
+        const nextStudent: Student = {
+          id: studentId,
+          nisn: safeNisn,
+          name: safeName,
           gender: payload.gender,
           classId: payload.classId,
-          className: clipString(payload.className, FIELD_LIMITS.maxClassName),
+          className: safeClassName,
+          qrCode,
+          status: payload.status,
+          ...(cleanPhone !== undefined
+            ? cleanPhone
+              ? { parentPhone: cleanPhone }
+              : {}
+            : existing?.parentPhone
+            ? { parentPhone: existing.parentPhone }
+            : {}),
+          createdBy: existing?.createdBy || user.uid,
+        };
+        commitLocalCatalog(classesRef.current, [
+          ...studentsRef.current.filter((s) => s.id !== studentId),
+          nextStudent,
+        ]);
+        await touchMadrasahCatalog(true);
+        showToast('success', `Data siswa ${payload.name} diperbarui.`);
+      } else {
+        const safeNisn = clipString(payload.nisn, FIELD_LIMITS.maxNisn);
+        const safeName = clipString(payload.name, FIELD_LIMITS.maxDisplayName);
+        const safeClassName = clipString(payload.className, FIELD_LIMITS.maxClassName);
+        await setDoc(ref, {
+          nisn: safeNisn,
+          name: safeName,
+          gender: payload.gender,
+          classId: payload.classId,
+          className: safeClassName,
           qrCode,
           status: 'aktif',
-          ...(payload.photoUrl ? { photoUrl: payload.photoUrl } : {}),
+          ...(cleanPhone ? { parentPhone: cleanPhone } : {}),
           createdBy: user.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        const nextStudent: Student = {
+          id: studentId,
+          nisn: safeNisn,
+          name: safeName,
+          gender: payload.gender,
+          classId: payload.classId,
+          className: safeClassName,
+          qrCode,
+          status: 'aktif',
+          ...(cleanPhone ? { parentPhone: cleanPhone } : {}),
+          createdBy: user.uid,
+        };
+        commitLocalCatalog(classesRef.current, [
+          ...studentsRef.current.filter((s) => s.id !== studentId),
+          nextStudent,
+        ]);
+        await touchMadrasahCatalog(true);
         showToast('success', `Siswa ${payload.name} berhasil ditambahkan.`);
       }
     } catch (err) {
@@ -986,55 +1321,15 @@ function FatihNayahQRApp() {
     }
   };
 
-  const handleSaveStudentPhoto = async (student: Student, photoUrl: string) => {
-    if (!madrasah || !isAdmin) return;
-    try {
-      await updateDoc(doc(db, 'madrasahs', madrasah.id, 'students', student.id), {
-        photoUrl,
-        updatedAt: serverTimestamp(),
-      });
-      showToast(
-        'success',
-        photoUrl
-          ? `Foto ${student.name} berhasil diperbarui.`
-          : `Foto ${student.name} dihapus.`
-      );
-    } catch (err) {
-      showToast('error', formatReadableFirestoreError(err));
-      throw err;
-    }
-  };
-
-  const handleBulkUploadPhotos = async (
-    items: { studentId: string; photoUrl: string }[]
-  ) => {
-    if (!madrasah || !isAdmin || items.length === 0) return;
-    const CHUNK_SIZE = 20;
-    try {
-      for (let i = 0; i < items.length; i += CHUNK_SIZE) {
-        const chunk = items.slice(i, i + CHUNK_SIZE);
-        const batch = writeBatch(db);
-        const now = serverTimestamp();
-        for (const item of chunk) {
-          batch.update(doc(db, 'madrasahs', madrasah.id, 'students', item.studentId), {
-            photoUrl: item.photoUrl,
-            updatedAt: now,
-          });
-        }
-        await batch.commit();
-      }
-      showToast('success', `${items.length} foto siswa berhasil diunggah.`);
-    } catch (err) {
-      const msg = formatReadableFirestoreError(err);
-      showToast('error', msg);
-      throw new Error(msg);
-    }
-  };
-
   const handleDeleteStudent = async (student: Student) => {
     if (!madrasah) return;
     try {
       await deleteDoc(doc(db, 'madrasahs', madrasah.id, 'students', student.id));
+      commitLocalCatalog(
+        classesRef.current,
+        studentsRef.current.filter((s) => s.id !== student.id)
+      );
+      await touchMadrasahCatalog(true);
       showToast('success', `Siswa ${student.name} dihapus.`);
     } catch (err) {
       showToast('error', formatReadableFirestoreError(err));
@@ -1126,6 +1421,7 @@ function FatihNayahQRApp() {
               className: clipString(row.className, FIELD_LIMITS.maxClassName),
               qrCode,
               status: row.status,
+              ...(row.parentPhone !== undefined ? { parentPhone: row.parentPhone } : {}),
               updatedAt: now,
             });
             updatedCount += 1;
@@ -1139,6 +1435,7 @@ function FatihNayahQRApp() {
               className: clipString(row.className, FIELD_LIMITS.maxClassName),
               qrCode,
               status: row.status,
+              ...(row.parentPhone ? { parentPhone: row.parentPhone } : {}),
               createdBy: user.uid,
               createdAt: now,
               updatedAt: now,
@@ -1153,6 +1450,8 @@ function FatihNayahQRApp() {
         }
       }
 
+      await touchMadrasahCatalog();
+      await refreshCatalog(true);
       const parts: string[] = [];
       if (addedCount > 0) parts.push(`${addedCount} siswa baru`);
       if (updatedCount > 0) parts.push(`${updatedCount} diperbarui`);
@@ -1187,6 +1486,7 @@ function FatihNayahQRApp() {
   ) => {
     if (!madrasah) return;
     try {
+      pendingLocalMutationAtRef.current = Date.now();
       await updateDoc(doc(db, 'madrasahs', madrasah.id), {
         ...payload,
         updatedAt: serverTimestamp(),
@@ -1340,6 +1640,10 @@ function FatihNayahQRApp() {
             classes={classes}
             students={students}
             todayRecords={todayRecords}
+            weeklyRecords={displayedWeeklyRecords}
+            weeklyDates={weeklyDates}
+            weeklyRefreshing={weeklyRefreshing}
+            onRefreshWeekly={() => refreshWeekly(true)}
             todayDate={todayDate}
             isAdmin={isAdmin}
             pendingAccessCount={pendingAccessCount}
@@ -1368,12 +1672,12 @@ function FatihNayahQRApp() {
             onSaveClass={handleSaveClass}
             onDeleteClass={handleDeleteClass}
             onSaveStudent={handleSaveStudent}
-            onSaveStudentPhoto={handleSaveStudentPhoto}
-            onBulkUploadPhotos={handleBulkUploadPhotos}
             onDeleteStudent={handleDeleteStudent}
             onBulkImport={handleBulkImportStudents}
             onSeedDemo={handleSeedDemo}
             seeding={seeding}
+            onRefreshCatalog={() => refreshCatalog(true)}
+            refreshing={catalogRefreshing}
           />
         )}
 
@@ -1382,11 +1686,13 @@ function FatihNayahQRApp() {
             madrasah={madrasah}
             classes={classes}
             students={students}
-            records={reportRecords}
+            records={displayedReportRecords}
             selectedDate={selectedReportDate}
             onChangeDate={setSelectedReportDate}
             onManualAttendance={handleManualAttendance}
             isAdmin={isAdmin}
+            onRefresh={() => refreshReports(true)}
+            refreshing={reportsRefreshing}
           />
         )}
 
@@ -1400,6 +1706,13 @@ function FatihNayahQRApp() {
             isAdmin={isAdmin}
             actorUid={user.uid}
             onNotify={showToast}
+            onRestoreComplete={async () => {
+              reportCacheRef.current.clear();
+              setWeeklyPastRecords([]);
+              setReportRecords([]);
+              await touchMadrasahCatalog();
+              await refreshCatalog(true);
+            }}
           />
         )}
 

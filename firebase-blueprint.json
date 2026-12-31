@@ -206,7 +206,7 @@
     },
     "Student": {
       "title": "Student",
-      "description": "Data pokok siswa untuk kartu QR code dan pencatatan kehadiran (tanpa nomor HP/alamat).",
+      "description": "Data pokok siswa untuk kartu QR code, pencatatan kehadiran, dan kontak WhatsApp orang tua (opsional).",
       "type": "object",
       "properties": {
         "nisn": {
@@ -249,6 +249,11 @@
           "type": "string",
           "maxLength": 35000,
           "pattern": "^(|data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+)$"
+        },
+        "parentPhone": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^(|[0-9+\\-\\s()]{7,20})$"
         },
         "createdBy": {
           "type": "string",

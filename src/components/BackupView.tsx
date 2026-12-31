@@ -29,6 +29,7 @@ interface BackupViewProps {
   isAdmin: boolean;
   actorUid: string;
   onNotify: (kind: 'success' | 'error', text: string) => void;
+  onRestoreComplete?: () => Promise<void> | void;
 }
 
 export function BackupView({
@@ -40,6 +41,7 @@ export function BackupView({
   isAdmin,
   actorUid,
   onNotify,
+  onRestoreComplete,
 }: BackupViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [downloadingType, setDownloadingType] = useState<'json' | 'xlsx' | null>(null);
@@ -123,6 +125,9 @@ export function BackupView({
       );
       setRestorePayload(null);
       setRestoreFileName(null);
+      if (onRestoreComplete) {
+        await onRestoreComplete();
+      }
       onNotify(
         'success',
         `Pemulihan selesai: ${summary.classesRestored} kelas, ${summary.studentsRestored} siswa, ${summary.attendanceRestored} catatan absensi.`

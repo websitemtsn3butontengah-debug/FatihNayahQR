@@ -73,6 +73,7 @@ export interface Student {
   qrCode: string;
   status: StudentStatus;
   photoUrl?: string;
+  parentPhone?: string;
   createdBy: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
@@ -120,6 +121,8 @@ export const FIELD_LIMITS = {
   maxNip: 40,
   maxLogoUrl: 150000,
   maxStudentPhotoUrl: 35000,
+  maxParentPhone: 20,
+  parentPhonePattern: /^(|[0-9+\-\s()]{7,20})$/,
   logoUrlPattern: /^(|data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+)$/,
 } as const;
 

@@ -9,7 +9,7 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
-import { Download, Search, X, PencilLine } from 'lucide-react';
+import { Download, Search, X, PencilLine, RefreshCw, MessageCircle } from 'lucide-react';
 import type {
   AttendanceRecord,
   AttendanceStatus,
@@ -25,6 +25,7 @@ import {
   getPastNDates,
   STATUS_META,
 } from '../utils/attendance';
+import { buildParentAttendanceWaUrl } from '../utils/whatsapp';
 
 interface ReportsViewProps {
   madrasah: Madrasah;
@@ -42,6 +43,8 @@ interface ReportsViewProps {
     note: string;
   }) => Promise<void>;
   isAdmin: boolean;
+  onRefresh?: () => Promise<void>;
+  refreshing?: boolean;
 }
 
 const ALL_STATUSES: AttendanceStatus[] = ['hadir', 'terlambat', 'izin', 'sakit', 'alfa'];
@@ -54,6 +57,8 @@ export function ReportsView({
   selectedDate,
   onChangeDate,
   onManualAttendance,
+  onRefresh,
+  refreshing = false,
 }: ReportsViewProps) {
   const [subTab, setSubTab] = useState<'daily' | 'weekly'>('daily');
   const [classFilter, setClassFilter] = useState('all');
@@ -260,6 +265,18 @@ export function ReportsView({
               </option>
             ))}
           </select>
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={() => void onRefresh()}
+              disabled={refreshing}
+              title="Muat ulang riwayat absensi terbaru dari server"
+              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>{refreshing ? 'Memuat...' : 'Segarkan'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExportCsv}
@@ -367,14 +384,46 @@ export function ReportsView({
                             )}
                           </td>
                           <td className="py-3 px-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => openEditor(student, record)}
-                              className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
-                            >
-                              <PencilLine className="h-3.5 w-3.5" />
-                              Catat
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              {record && (() => {
+                                const hasPulang = Boolean(record.checkOutTime);
+                                const waUrl = buildParentAttendanceWaUrl({
+                                  phone: student.parentPhone,
+                                  madrasahName: madrasah.name,
+                                  studentName: student.name,
+                                  className: student.className,
+                                  date: selectedDate,
+                                  eventType: hasPulang ? 'pulang' : record.status === 'hadir' || record.status === 'terlambat' ? 'masuk' : 'status',
+                                  statusLabel: hasPulang && record.checkInTime
+                                    ? `${meta?.label || record.status} (Masuk ${record.checkInTime}, Pulang ${record.checkOutTime})`
+                                    : hasPulang
+                                    ? 'Pulang'
+                                    : meta?.label || record.status,
+                                  time: hasPulang ? record.checkOutTime : record.checkInTime || undefined,
+                                  note: record.note,
+                                });
+                                return waUrl ? (
+                                  <a
+                                    href={waUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title="Kirim notifikasi WA ke orang tua"
+                                    aria-label={`Kirim WA ke orang tua ${student.name}`}
+                                    className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
+                                  >
+                                    <MessageCircle className="h-3.5 w-3.5" />
+                                  </a>
+                                ) : null;
+                              })()}
+                              <button
+                                type="button"
+                                onClick={() => openEditor(student, record)}
+                                className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                              >
+                                <PencilLine className="h-3.5 w-3.5" />
+                                Catat
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
