@@ -1,0 +1,373 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil privat guru atau admin madrasah. Hanya dapat diakses oleh pemilik akun atau admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "guru"]
+        },
+        "accessStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "madrasahId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nip": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "role", "accessStatus", "createdAt", "updatedAt"]
+    },
+    "Madrasah": {
+      "title": "Madrasah",
+      "description": "Data profil dan pengaturan jam absensi sebuah madrasah.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "nsm": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "semester": {
+          "type": "string",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "startTime": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "lateAfterTime": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "checkoutTime": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "headmasterName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "joinCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "adminUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "logoUrl": {
+          "type": "string",
+          "maxLength": 150000,
+          "pattern": "^(|data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+)$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "academicYear", "semester", "startTime", "lateAfterTime", "checkoutTime", "joinCode", "adminUid", "createdAt", "updatedAt"]
+    },
+    "MadrasahMember": {
+      "title": "MadrasahMember",
+      "description": "Keanggotaan guru/admin di dalam madrasah tanpa menyimpan PII sensitif (email/telepon).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "guru"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "pending", "revoked"]
+        },
+        "assignedClass": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "joinCodeUsed": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "ClassRoom": {
+      "title": "ClassRoom",
+      "description": "Daftar rombongan belajar (kelas) madrasah.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "grade": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "homeroomTeacher": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "academicYear": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "grade", "academicYear", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Data pokok siswa untuk kartu QR code dan pencatatan kehadiran (tanpa nomor HP/alamat).",
+      "type": "object",
+      "properties": {
+        "nisn": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["L", "P"]
+        },
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "qrCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-:]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["aktif", "lulus", "pindah"]
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 35000,
+          "pattern": "^(|data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+)$"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["nisn", "name", "gender", "classId", "className", "qrCode", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Catatan kehadiran harian siswa per tanggal (docId deterministik YYYY-MM-DD_studentId).",
+      "type": "object",
+      "properties": {
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nisn": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["hadir", "terlambat", "izin", "sakit", "alfa"]
+        },
+        "checkInTime": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "checkOutTime": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "method": {
+          "type": "string",
+          "enum": ["qr", "manual"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "recordedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recordedByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["studentId", "nisn", "studentName", "classId", "className", "date", "status", "checkInTime", "checkOutTime", "method", "note", "recordedBy", "recordedByName", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil privat pengguna (guru/admin) berisi email PII."
+    },
+    "/madrasahs/{madrasahId}": {
+      "schema": { "$ref": "#/entities/Madrasah" },
+      "description": "Dokumen induk ruang kerja madrasah dan jadwal jam masuk/pulang."
+    },
+    "/madrasahs/{madrasahId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/MadrasahMember" },
+      "description": "Keanggotaan guru dan admin madrasah."
+    },
+    "/madrasahs/{madrasahId}/classes/{classId}": {
+      "schema": { "$ref": "#/entities/ClassRoom" },
+      "description": "Daftar kelas / rombel di dalam madrasah."
+    },
+    "/madrasahs/{madrasahId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Daftar siswa beserta kode QR unik."
+    },
+    "/madrasahs/{madrasahId}/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Rekam kehadiran harian siswa real-time."
+    }
+  }
+}

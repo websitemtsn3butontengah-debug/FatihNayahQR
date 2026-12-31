@@ -1,0 +1,6 @@
+{
+  "name": "HadirMadrasah",
+  "description": "Aplikasi absensi siswa digital berbasis QR code dengan laporan kehadiran real-time untuk guru dan madrasah di web dan mobile.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

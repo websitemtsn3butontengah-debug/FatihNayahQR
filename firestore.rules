@@ -1,0 +1,485 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'mtsn3butontengahmawasangka@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidTimeHHMM(val) {
+      return val is string && val.size() == 5 && val.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidDateYMD(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function isApprovedUser() {
+      return isBootstrappedAdmin() || (
+        isVerified() &&
+        exists(userDocPath(request.auth.uid)) &&
+        get(userDocPath(request.auth.uid)).data.accessStatus == 'approved'
+      );
+    }
+
+    function madrasahDocPath(madrasahId) {
+      return /databases/$(database)/documents/madrasahs/$(madrasahId);
+    }
+
+    function memberDocPath(madrasahId, uid) {
+      return /databases/$(database)/documents/madrasahs/$(madrasahId)/members/$(uid);
+    }
+
+    function isMadrasahOwner(madrasahId) {
+      return isVerified() &&
+        exists(madrasahDocPath(madrasahId)) &&
+        get(madrasahDocPath(madrasahId)).data.adminUid == request.auth.uid;
+    }
+
+    function isActiveMadrasahMember(madrasahId) {
+      return isVerified() && (
+        isBootstrappedAdmin() ||
+        (
+          isApprovedUser() &&
+          exists(memberDocPath(madrasahId, request.auth.uid)) &&
+          get(memberDocPath(madrasahId, request.auth.uid)).data.status == 'active'
+        )
+      );
+    }
+
+    function isMadrasahAdmin(madrasahId) {
+      return isVerified() && (
+        isBootstrappedAdmin() ||
+        (
+          isApprovedUser() && (
+            isMadrasahOwner(madrasahId) ||
+            (
+              exists(memberDocPath(madrasahId, request.auth.uid)) &&
+              get(memberDocPath(madrasahId, request.auth.uid)).data.status == 'active' &&
+              get(memberDocPath(madrasahId, request.auth.uid)).data.role == 'admin'
+            )
+          )
+        )
+      );
+    }
+
+    // ---------- Static Validation Blueprints (no DB reads inside) ----------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'accessStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'accessStatus', 'madrasahId', 'nip', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        isValidString(data.displayName, 1, 100) &&
+        isValidString(data.email, 3, 200) &&
+        data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        data.role in ['admin', 'guru'] &&
+        data.accessStatus in ['pending', 'approved', 'rejected'] &&
+        (!('madrasahId' in data) || (isValidId(data.madrasahId) && data.madrasahId.size() <= 80)) &&
+        isValidOptionalString(data, 'nip', 40) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMadrasah(data, madrasahId) {
+      return data.keys().hasAll([
+          'id', 'name', 'academicYear', 'semester', 'startTime',
+          'lateAfterTime', 'checkoutTime', 'joinCode', 'adminUid',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'nsm', 'academicYear', 'semester', 'address',
+          'startTime', 'lateAfterTime', 'checkoutTime', 'headmasterName',
+          'joinCode', 'adminUid', 'logoUrl', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == madrasahId &&
+        data.id.size() <= 80 &&
+        isValidString(data.name, 2, 120) &&
+        isValidOptionalString(data, 'nsm', 32) &&
+        isValidString(data.academicYear, 4, 20) &&
+        data.semester in ['Ganjil', 'Genap'] &&
+        isValidOptionalString(data, 'address', 200) &&
+        isValidTimeHHMM(data.startTime) &&
+        isValidTimeHHMM(data.lateAfterTime) &&
+        isValidTimeHHMM(data.checkoutTime) &&
+        isValidOptionalString(data, 'headmasterName', 100) &&
+        isValidString(data.joinCode, 6, 20) &&
+        data.joinCode.matches('^[A-Z0-9\\-]+$') &&
+        isValidId(data.adminUid) &&
+        (!('logoUrl' in data) || (
+          data.logoUrl is string &&
+          data.logoUrl.size() <= 150000 &&
+          (data.logoUrl.size() == 0 || data.logoUrl.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'))
+        )) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMadrasahMember(data, memberId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'status', 'assignedClass', 'joinCodeUsed', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == memberId &&
+        isValidString(data.displayName, 1, 100) &&
+        data.role in ['admin', 'guru'] &&
+        data.status in ['active', 'pending', 'revoked'] &&
+        isValidOptionalString(data, 'assignedClass', 40) &&
+        isValidOptionalString(data, 'joinCodeUsed', 20) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClassRoom(data) {
+      return data.keys().hasAll(['name', 'grade', 'academicYear', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'grade', 'homeroomTeacher', 'academicYear', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidString(data.name, 1, 40) &&
+        isValidString(data.grade, 1, 12) &&
+        isValidOptionalString(data, 'homeroomTeacher', 100) &&
+        isValidString(data.academicYear, 4, 20) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['nisn', 'name', 'gender', 'classId', 'className', 'qrCode', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['nisn', 'name', 'gender', 'classId', 'className', 'qrCode', 'status', 'photoUrl', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidString(data.nisn, 4, 24) &&
+        data.nisn.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidString(data.name, 2, 100) &&
+        data.gender in ['L', 'P'] &&
+        isValidId(data.classId) &&
+        data.classId.size() <= 80 &&
+        isValidString(data.className, 1, 40) &&
+        isValidString(data.qrCode, 6, 80) &&
+        data.qrCode.matches('^[a-zA-Z0-9_\\-:]+$') &&
+        data.status in ['aktif', 'lulus', 'pindah'] &&
+        (!('photoUrl' in data) || (
+          data.photoUrl is string &&
+          data.photoUrl.size() <= 35000 &&
+          (data.photoUrl.size() == 0 || data.photoUrl.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'))
+        )) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll([
+          'studentId', 'nisn', 'studentName', 'classId', 'className',
+          'date', 'status', 'checkInTime', 'checkOutTime', 'method',
+          'note', 'recordedBy', 'recordedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'studentId', 'nisn', 'studentName', 'classId', 'className',
+          'date', 'status', 'checkInTime', 'checkOutTime', 'method',
+          'note', 'recordedBy', 'recordedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.studentId) &&
+        data.studentId.size() <= 80 &&
+        isValidString(data.nisn, 4, 24) &&
+        data.nisn.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidString(data.studentName, 2, 100) &&
+        isValidId(data.classId) &&
+        data.classId.size() <= 80 &&
+        isValidString(data.className, 1, 40) &&
+        isValidDateYMD(data.date) &&
+        data.status in ['hadir', 'terlambat', 'izin', 'sakit', 'alfa'] &&
+        data.checkInTime is string && (data.checkInTime.size() == 0 || isValidTimeHHMM(data.checkInTime)) &&
+        data.checkOutTime is string && (data.checkOutTime.size() == 0 || isValidTimeHHMM(data.checkOutTime)) &&
+        data.method in ['qr', 'manual'] &&
+        isValidString(data.note, 0, 240) &&
+        isValidId(data.recordedBy) &&
+        isValidString(data.recordedByName, 1, 100) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---------- /users/{userId} (PII isolated: owner or bootstrapped admin only) ----------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isBootstrappedAdmin());
+      allow list: if isBootstrappedAdmin();
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (incoming().role == 'guru' && incoming().accessStatus == 'pending') ||
+          (incoming().role == 'admin' && incoming().accessStatus == 'approved' && isBootstrappedAdmin())
+        );
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        (isOwner(userId) || isBootstrappedAdmin()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().accessStatus == existing().accessStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'nip', 'updatedAt'])
+          ) ||
+          (
+            isBootstrappedAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'accessStatus', 'madrasahId', 'nip', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isBootstrappedAdmin() && isValidId(userId);
+    }
+
+    // ---------- /madrasahs/{madrasahId} (Only bootstrapped admin may create new workspaces) ----------
+    match /madrasahs/{madrasahId} {
+      allow get: if isValidId(madrasahId) && (
+        isBootstrappedAdmin() ||
+        (isApprovedUser() && existing().adminUid == request.auth.uid) ||
+        isActiveMadrasahMember(madrasahId)
+      );
+
+      allow list: if isVerified() && (
+        isBootstrappedAdmin() ||
+        (isApprovedUser() && existing().adminUid == request.auth.uid)
+      );
+
+      allow create: if isBootstrappedAdmin() &&
+        isValidId(madrasahId) &&
+        isValidMadrasah(incoming(), madrasahId) &&
+        incoming().adminUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(madrasahId) &&
+        isValidMadrasah(incoming(), madrasahId) &&
+        incoming().id == existing().id &&
+        incoming().adminUid == existing().adminUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isMadrasahAdmin(madrasahId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'nsm', 'academicYear', 'semester', 'address',
+          'startTime', 'lateAfterTime', 'checkoutTime',
+          'headmasterName', 'joinCode', 'logoUrl', 'updatedAt'
+        ]);
+
+      allow delete: if isBootstrappedAdmin() && isValidId(madrasahId);
+
+      // ---------- /madrasahs/{madrasahId}/members/{memberId} ----------
+      match /members/{memberId} {
+        allow get: if isValidId(madrasahId) && isValidId(memberId) && (
+          isOwner(memberId) ||
+          isBootstrappedAdmin()
+        );
+
+        allow list: if isValidId(madrasahId) && (
+          isBootstrappedAdmin() ||
+          (isVerified() && existing().uid == request.auth.uid)
+        );
+
+        allow create: if isBootstrappedAdmin() &&
+          isValidId(madrasahId) &&
+          isValidId(memberId) &&
+          isValidMadrasahMember(incoming(), memberId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          existsAfter(madrasahDocPath(madrasahId));
+
+        allow update: if isVerified() &&
+          isValidId(madrasahId) &&
+          isValidId(memberId) &&
+          isValidMadrasahMember(incoming(), memberId) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            // Tier 1: Only bootstrapped super admin may change roles or activate/revoke members;
+            // super admin cannot accidentally demote or deactivate themselves.
+            (
+              isBootstrappedAdmin() &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'status', 'assignedClass', 'updatedAt']) &&
+              (
+                memberId != request.auth.uid ||
+                (incoming().role == 'admin' && incoming().status == 'active')
+              )
+            ) ||
+            // Tier 2: Member may only update their own displayName (no role/status changes)
+            (
+              isOwner(memberId) &&
+              incoming().role == existing().role &&
+              incoming().status == existing().status &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isBootstrappedAdmin() &&
+          isValidId(madrasahId) &&
+          isValidId(memberId) &&
+          memberId != request.auth.uid &&
+          exists(madrasahDocPath(madrasahId)) &&
+          memberId != get(madrasahDocPath(madrasahId)).data.adminUid;
+      }
+
+      // ---------- /madrasahs/{madrasahId}/classes/{classId} ----------
+      match /classes/{classId} {
+        allow get: if isValidId(madrasahId) && isValidId(classId) && isActiveMadrasahMember(madrasahId);
+        allow list: if isValidId(madrasahId) && isActiveMadrasahMember(madrasahId);
+
+        allow create: if isVerified() &&
+          isValidId(madrasahId) &&
+          isValidId(classId) &&
+          isValidClassRoom(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          existsAfter(madrasahDocPath(madrasahId)) &&
+          isMadrasahAdmin(madrasahId);
+
+        allow update: if isVerified() &&
+          isValidId(madrasahId) &&
+          isValidId(classId) &&
+          isValidClassRoom(incoming()) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isMadrasahAdmin(madrasahId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'grade', 'homeroomTeacher', 'academicYear', 'updatedAt']);
+
+        allow delete: if isValidId(madrasahId) && isValidId(classId) && isMadrasahAdmin(madrasahId);
+      }
+
+      // ---------- /madrasahs/{madrasahId}/students/{studentId} ----------
+      match /students/{studentId} {
+        allow get: if isValidId(madrasahId) && isValidId(studentId) && isActiveMadrasahMember(madrasahId);
+        allow list: if isValidId(madrasahId) && isActiveMadrasahMember(madrasahId);
+
+        allow create: if isVerified() &&
+          isValidId(madrasahId) &&
+          isValidId(studentId) &&
+          isValidStudent(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          existsAfter(madrasahDocPath(madrasahId)) &&
+          existsAfter(/databases/$(database)/documents/madrasahs/$(madrasahId)/classes/$(incoming().classId)) &&
+          isMadrasahAdmin(madrasahId);
+
+        allow update: if isVerified() &&
+          isValidId(madrasahId) &&
+          isValidId(studentId) &&
+          isValidStudent(incoming()) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/madrasahs/$(madrasahId)/classes/$(incoming().classId)) &&
+          isMadrasahAdmin(madrasahId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['nisn', 'name', 'gender', 'classId', 'className', 'qrCode', 'status', 'photoUrl', 'updatedAt']);
+
+        allow delete: if isValidId(madrasahId) && isValidId(studentId) && isMadrasahAdmin(madrasahId);
+      }
+
+      // ---------- /madrasahs/{madrasahId}/attendance/{attendanceId} ----------
+      match /attendance/{attendanceId} {
+        allow get: if isValidId(madrasahId) && isValidId(attendanceId) && isActiveMadrasahMember(madrasahId);
+        allow list: if isValidId(madrasahId) && isActiveMadrasahMember(madrasahId);
+
+        allow create: if isVerified() &&
+          isValidId(madrasahId) &&
+          isValidId(attendanceId) &&
+          isValidAttendance(incoming()) &&
+          attendanceId == (incoming().date + '_' + incoming().studentId) &&
+          incoming().recordedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          existsAfter(madrasahDocPath(madrasahId)) &&
+          existsAfter(/databases/$(database)/documents/madrasahs/$(madrasahId)/students/$(incoming().studentId)) &&
+          isActiveMadrasahMember(madrasahId);
+
+        allow update: if isVerified() &&
+          isValidId(madrasahId) &&
+          isValidId(attendanceId) &&
+          isValidAttendance(incoming()) &&
+          incoming().studentId == existing().studentId &&
+          incoming().date == existing().date &&
+          incoming().recordedBy == existing().recordedBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            // Tier 1: Madrasah admin can correct any mutable attendance field
+            (
+              isMadrasahAdmin(madrasahId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'nisn', 'studentName', 'classId', 'className',
+                'status', 'checkInTime', 'checkOutTime', 'method',
+                'note', 'recordedByName', 'updatedAt'
+              ])
+            ) ||
+            // Tier 2: Active teacher can record check-out or adjust status/note
+            (
+              isActiveMadrasahMember(madrasahId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'checkInTime', 'checkOutTime', 'method',
+                'note', 'recordedByName', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(madrasahId) && isValidId(attendanceId) && isMadrasahAdmin(madrasahId);
+      }
+    }
+  }
+}
