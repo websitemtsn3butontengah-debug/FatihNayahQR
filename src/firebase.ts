@@ -117,13 +117,6 @@ export function formatReadableFirestoreError(error: unknown): string {
   if (raw.includes('auth/popup-blocked')) {
     return 'Jendela login diblokir oleh browser. Izinkan pop-up lalu coba kembali.';
   }
-  if (raw.includes('auth/unauthorized-domain')) {
-    const host =
-      typeof window !== 'undefined' && window.location?.hostname
-        ? window.location.hostname
-        : 'domain ini';
-    return `Domain "${host}" belum diizinkan di Firebase Authentication. Tambahkan domain tersebut di menu Authentication → Settings → Authorized domains.`;
-  }
   try {
     const parsed = JSON.parse(raw) as FirestoreErrorInfo;
     if (parsed?.error) {

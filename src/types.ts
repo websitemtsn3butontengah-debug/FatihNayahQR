@@ -19,6 +19,7 @@ export interface UserProfile {
   accessStatus?: AccessStatus;
   madrasahId?: string;
   nip?: string;
+  approvedAt?: Timestamp | null;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }

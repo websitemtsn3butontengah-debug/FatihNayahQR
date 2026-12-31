@@ -882,10 +882,13 @@ function FatihNayahQRApp() {
       const batch = writeBatch(db);
       const now = serverTimestamp();
 
+      const isNewlyApproved =
+        accessStatus === 'approved' && targetUser.accessStatus !== 'approved';
       batch.update(targetUserRef, {
         role,
         accessStatus,
         madrasahId: madrasah.id,
+        ...(isNewlyApproved ? { approvedAt: now } : {}),
         updatedAt: now,
       });
 

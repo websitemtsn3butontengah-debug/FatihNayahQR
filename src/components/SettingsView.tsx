@@ -9,6 +9,7 @@ import {
   ImagePlus,
   Trash2,
   QrCode,
+  Clock,
 } from 'lucide-react';
 import { BOOTSTRAPPED_ADMIN_EMAIL } from '../firebase';
 import { processMadrasahLogoFile } from '../utils/logoImage';
@@ -23,6 +24,65 @@ import type {
 import { FIELD_LIMITS } from '../types';
 
 const DEFAULT_EMBLEM_SRC = '/src/assets/images/madrasah_card_emblem_1798607109731.jpg';
+
+const DAY_MS = 86_400_000;
+
+function getDaysSince(ms: number): number {
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const target = new Date(ms);
+  const startOfTarget = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+  return Math.max(0, Math.floor((startOfToday - startOfTarget) / DAY_MS));
+}
+
+function formatShortIndoDate(ms: number): string {
+  return new Date(ms).toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function getUserAccessDuration(u: UserProfile): {
+  label: string;
+  dateLabel: string;
+  isEstimated: boolean;
+  toneClass: string;
+} | null {
+  const status = u.accessStatus || 'pending';
+  if (status === 'approved') {
+    const exactMs = u.approvedAt?.toMillis?.() ?? null;
+    const fallbackMs = u.updatedAt?.toMillis?.() ?? u.createdAt?.toMillis?.() ?? null;
+    const ms = exactMs ?? fallbackMs;
+    if (!ms) return null;
+    const days = getDaysSince(ms);
+    return {
+      label: days === 0 ? 'Akses hari ini (0 hari)' : `Diberi akses ${days} hari`,
+      dateLabel: `sejak ${formatShortIndoDate(ms)}`,
+      isEstimated: exactMs === null,
+      toneClass: 'text-emerald-800 bg-emerald-50 border-emerald-200',
+    };
+  }
+  if (status === 'pending') {
+    const ms = u.createdAt?.toMillis?.() ?? null;
+    if (!ms) return null;
+    const days = getDaysSince(ms);
+    return {
+      label: days === 0 ? 'Mengajukan hari ini' : `Menunggu ${days} hari`,
+      dateLabel: `sejak ${formatShortIndoDate(ms)}`,
+      isEstimated: false,
+      toneClass: 'text-amber-800 bg-amber-50 border-amber-200',
+    };
+  }
+  const ms = u.updatedAt?.toMillis?.() ?? u.createdAt?.toMillis?.() ?? null;
+  if (!ms) return null;
+  return {
+    label: `Diperbarui ${formatShortIndoDate(ms)}`,
+    dateLabel: '',
+    isEstimated: false,
+    toneClass: 'text-slate-600 bg-slate-50 border-slate-200',
+  };
+}
 
 interface SettingsViewProps {
   madrasah: Madrasah;
@@ -270,6 +330,7 @@ export function SettingsView({
             <div className="divide-y divide-slate-100">
               {[...pendingUsers, ...managedUsers].map((u) => {
                 const status = u.accessStatus || 'pending';
+                const duration = getUserAccessDuration(u);
                 return (
                   <div
                     key={u.uid}
@@ -301,6 +362,25 @@ export function SettingsView({
                         </span>
                         {u.nip ? ` · NIP ${u.nip}` : ''}
                       </p>
+                      {duration && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <span
+                            title={
+                              duration.isEstimated
+                                ? 'Dihitung dari waktu pembaruan terakhir karena akses diberikan sebelum tanggal persetujuan dicatat otomatis.'
+                                : undefined
+                            }
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium tabular-nums ${duration.toneClass}`}
+                          >
+                            <Clock className="h-3 w-3 shrink-0" />
+                            <span>
+                              {duration.label}
+                              {duration.dateLabel ? ` · ${duration.dateLabel}` : ''}
+                              {duration.isEstimated ? ' (perkiraan)' : ''}
+                            </span>
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">

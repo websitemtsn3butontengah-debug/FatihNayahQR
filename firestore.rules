@@ -113,7 +113,7 @@ service cloud.firestore {
     // ---------- Static Validation Blueprints (no DB reads inside) ----------
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'accessStatus', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'accessStatus', 'madrasahId', 'nip', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'accessStatus', 'madrasahId', 'nip', 'approvedAt', 'createdAt', 'updatedAt']) &&
         isValidId(data.uid) &&
         data.uid == userId &&
         isValidString(data.displayName, 1, 100) &&
@@ -123,6 +123,7 @@ service cloud.firestore {
         data.accessStatus in ['pending', 'approved', 'rejected'] &&
         (!('madrasahId' in data) || (isValidId(data.madrasahId) && data.madrasahId.size() <= 80)) &&
         isValidOptionalString(data, 'nip', 40) &&
+        (!('approvedAt' in data) || data.approvedAt is timestamp) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -260,7 +261,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
-          (incoming().role == 'guru' && incoming().accessStatus == 'pending') ||
+          (incoming().role == 'guru' && incoming().accessStatus == 'pending' && !('approvedAt' in incoming())) ||
           (incoming().role == 'admin' && incoming().accessStatus == 'approved' && isBootstrappedAdmin())
         );
 
@@ -281,7 +282,7 @@ service cloud.firestore {
           ) ||
           (
             isBootstrappedAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'accessStatus', 'madrasahId', 'nip', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'accessStatus', 'madrasahId', 'nip', 'approvedAt', 'updatedAt'])
           )
         );
 
