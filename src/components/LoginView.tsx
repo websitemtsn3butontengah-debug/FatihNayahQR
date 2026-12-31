@@ -50,7 +50,7 @@ export function LoginView({ onSignIn, loading, error }: LoginViewProps) {
             Absensi digital siswa dengan scan QR code dan laporan real-time.
           </h1>
           <p className="mt-4 text-[15px] text-slate-600 leading-relaxed">
-            Catat kehadiran masuk dan pulang secara cepat dari kamera ponsel maupun komputer, lalu pantau rekap harian madrasah secara langsung tanpa buku kertas.
+            Catat kehadiran masuk dan pulang secara cepat dari kamera ponsel maupun komputer, lalu pantau rekap harian sekolah secara langsung tanpa buku kertas.
           </p>
 
           <div className="mt-8 space-y-4 border-t border-slate-100 pt-6">
@@ -102,7 +102,7 @@ export function LoginView({ onSignIn, loading, error }: LoginViewProps) {
             {!loading && <ArrowRight className="h-4 w-4" />}
           </button>
           <p className="mt-3 text-xs text-slate-500">
-            Gunakan akun Google resmi madrasah atau akun guru yang telah disetujui admin.
+            Gunakan akun Google resmi sekolah atau akun guru yang telah disetujui admin.
           </p>
         </div>
 
@@ -131,7 +131,7 @@ export function LoginView({ onSignIn, loading, error }: LoginViewProps) {
         {!heroFailed ? (
           <img
             src={LOGIN_HERO_SRC}
-            alt="Halaman madrasah modern pada pagi hari"
+            alt="Halaman sekolah modern pada pagi hari"
             referrerPolicy="no-referrer"
             onError={() => setHeroFailed(true)}
             className="absolute inset-0 h-full w-full object-cover"
@@ -149,7 +149,7 @@ export function LoginView({ onSignIn, loading, error }: LoginViewProps) {
               className="mt-2 text-2xl sm:text-3xl font-semibold leading-snug tracking-tight"
               style={{ textWrap: 'balance' }}
             >
-              Kedisiplinan dimulai dari pencatatan kehadiran yang cepat, akurat, dan transparan bagi guru maupun madrasah.
+              Kedisiplinan dimulai dari pencatatan kehadiran yang cepat, akurat, dan transparan bagi guru maupun sekolah.
             </p>
           </div>
         </div>

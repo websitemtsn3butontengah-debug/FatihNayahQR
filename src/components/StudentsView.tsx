@@ -171,7 +171,7 @@ function StudentQrCard({
         {!emblemFailed ? (
           <img
             src={logoSrc}
-            alt="Lambang Madrasah"
+            alt="Lambang Sekolah"
             referrerPolicy="no-referrer"
             onError={() => setEmblemFailed(true)}
             className="h-9 w-9 rounded-md object-contain bg-white p-0.5 shrink-0"

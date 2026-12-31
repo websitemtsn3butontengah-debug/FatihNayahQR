@@ -95,7 +95,7 @@ export function OnboardingView({
             <h1 className="mt-5 text-xl font-bold text-slate-900">
               {isRejected
                 ? 'Akses akun tidak diizinkan'
-                : 'Menunggu izin dari admin madrasah'}
+                : 'Menunggu izin dari admin sekolah'}
             </h1>
             <p className="mt-2 text-sm text-slate-600 leading-relaxed">
               {isRejected ? (
@@ -104,7 +104,7 @@ export function OnboardingView({
                   <span className="font-mono text-xs font-semibold text-slate-900">
                     {BOOTSTRAPPED_ADMIN_EMAIL}
                   </span>
-                  . Hubungi pengelola madrasah jika ini adalah kekeliruan.
+                  . Hubungi pengelola sekolah jika ini adalah kekeliruan.
                 </>
               ) : (
                 <>
@@ -321,10 +321,10 @@ export function OnboardingView({
       <main className="flex-1 flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-xl bg-white border border-slate-200 rounded-xl p-6 sm:p-8">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Siapkan Ruang Madrasah Anda
+            Siapkan Ruang Sekolah Anda
           </h1>
           <p className="mt-1.5 text-sm text-slate-600">
-            Lengkapi identitas madrasah dan jadwal jam absensi. Anda adalah admin utama yang berwenang mengizinkan akun guru lain.
+            Lengkapi identitas sekolah dan jadwal jam absensi. Anda adalah admin utama yang berwenang mengizinkan akun guru lain.
           </p>
 
           {error && (
@@ -339,7 +339,7 @@ export function OnboardingView({
           <form onSubmit={(e) => void handleSubmitCreate(e)} className="mt-6 space-y-4">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Nama Madrasah
+                Nama Sekolah
               </label>
               <input
                 type="text"
@@ -442,7 +442,7 @@ export function OnboardingView({
               disabled={submitting}
               className="w-full min-h-[48px] mt-2 rounded-lg bg-emerald-700 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer"
             >
-              {submitting ? 'Menyiapkan ruang...' : 'Aktifkan Ruang Madrasah'}
+              {submitting ? 'Menyiapkan ruang...' : 'Aktifkan Ruang Sekolah'}
             </button>
           </form>
         </div>

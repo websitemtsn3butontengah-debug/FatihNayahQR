@@ -197,7 +197,7 @@ export function SettingsView({
           </div>
 
           <div className="flex-1 min-w-0">
-            <h2 className="text-base font-semibold text-slate-900">Logo Madrasah</h2>
+            <h2 className="text-base font-semibold text-slate-900">Logo Sekolah</h2>
             <p className="mt-1 text-xs sm:text-sm text-slate-600">
               Logo tampil otomatis di navigasi aplikasi dan kartu QR siswa saat dicetak atau diunduh.
               Format PNG, JPG, atau WebP (otomatis dioptimalkan).
@@ -373,7 +373,7 @@ export function SettingsView({
         <form onSubmit={(e) => void handleSave(e)} className="mt-5 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Nama Madrasah</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Nama Sekolah</label>
               <input
                 type="text"
                 disabled={!isAdmin}
@@ -423,7 +423,7 @@ export function SettingsView({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Kepala Madrasah</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Kepala Sekolah</label>
               <input
                 type="text"
                 disabled={!isAdmin}
@@ -436,7 +436,7 @@ export function SettingsView({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Alamat Madrasah</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Alamat Sekolah</label>
             <input
               type="text"
               disabled={!isAdmin}

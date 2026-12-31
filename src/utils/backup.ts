@@ -179,7 +179,7 @@ export async function fetchAllMadrasahDataForBackup(
 
 export function downloadBackupJson(payload: BackupPayload): string {
   const dateTag = getTodayDateString();
-  const slug = sanitizeSlugId(payload.madrasah.name, 'madrasah');
+  const slug = sanitizeSlugId(payload.madrasah.name, 'sekolah');
   const filename = `backup-${slug}-${dateTag}.json`;
   const json = JSON.stringify(payload, null, 2);
   const blob = new Blob([json], { type: 'application/json;charset=utf-8;' });
@@ -198,15 +198,15 @@ export function downloadBackupJson(payload: BackupPayload): string {
 export function downloadBackupExcel(payload: BackupPayload): string {
   const wb = XLSX.utils.book_new();
 
-  // Sheet 1: Profil Madrasah
+  // Sheet 1: Profil Sekolah
   const profileSheet = XLSX.utils.aoa_to_sheet([
     ['Keterangan', 'Nilai'],
-    ['Nama Madrasah', payload.madrasah.name],
+    ['Nama Sekolah', payload.madrasah.name],
     ['ID Ruang', payload.madrasah.id],
     ['NSM', payload.madrasah.nsm],
     ['Tahun Ajaran', payload.madrasah.academicYear],
     ['Semester', payload.madrasah.semester],
-    ['Kepala Madrasah', payload.madrasah.headmasterName],
+    ['Kepala Sekolah', payload.madrasah.headmasterName],
     ['Alamat', payload.madrasah.address],
     ['Jam Masuk', payload.madrasah.startTime],
     ['Batas Terlambat', payload.madrasah.lateAfterTime],
@@ -214,7 +214,7 @@ export function downloadBackupExcel(payload: BackupPayload): string {
     ['Waktu Backup', payload.exportedAt],
   ]);
   profileSheet['!cols'] = [{ wch: 22 }, { wch: 42 }];
-  XLSX.utils.book_append_sheet(wb, profileSheet, 'Profil Madrasah');
+  XLSX.utils.book_append_sheet(wb, profileSheet, 'Profil Sekolah');
 
   // Sheet 2: Data Kelas
   const classRows = [
@@ -282,7 +282,7 @@ export function downloadBackupExcel(payload: BackupPayload): string {
   XLSX.utils.book_append_sheet(wb, attSheet, 'Riwayat Absensi');
 
   const dateTag = getTodayDateString();
-  const slug = sanitizeSlugId(payload.madrasah.name, 'madrasah');
+  const slug = sanitizeSlugId(payload.madrasah.name, 'sekolah');
   const filename = `backup-${slug}-${dateTag}.xlsx`;
   XLSX.writeFile(wb, filename);
   setLastBackupTime(payload.madrasah.id, payload.exportedAt);

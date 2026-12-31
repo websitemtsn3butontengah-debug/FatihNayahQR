@@ -16,7 +16,8 @@ function createFirestoreInstance() {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 25 },
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
@@ -27,7 +28,10 @@ function createFirestoreInstance() {
     console.warn('Persistent Firestore cache unavailable, using default cache:', err);
     return initializeFirestore(
       app,
-      { experimentalAutoDetectLongPolling: true },
+      {
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 25 },
+      },
       firebaseConfig.firestoreDatabaseId
     );
   }
@@ -102,7 +106,7 @@ export function formatReadableFirestoreError(error: unknown): string {
     return 'Kuota harian basis data tercapai. Silakan coba lagi besok atau tingkatkan paket Firestore.';
   }
   if (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions')) {
-    return 'Akses ditolak. Pastikan akun Anda sudah terverifikasi dan disetujui sebagai anggota madrasah.';
+    return 'Akses ditolak. Pastikan akun Anda sudah terverifikasi dan disetujui sebagai anggota sekolah.';
   }
   if (raw.includes('unavailable') || raw.includes('offline')) {
     return 'Koneksi ke server sedang terputus. Periksa jaringan internet Anda.';
@@ -112,6 +116,13 @@ export function formatReadableFirestoreError(error: unknown): string {
   }
   if (raw.includes('auth/popup-blocked')) {
     return 'Jendela login diblokir oleh browser. Izinkan pop-up lalu coba kembali.';
+  }
+  if (raw.includes('auth/unauthorized-domain')) {
+    const host =
+      typeof window !== 'undefined' && window.location?.hostname
+        ? window.location.hostname
+        : 'domain ini';
+    return `Domain "${host}" belum diizinkan di Firebase Authentication. Tambahkan domain tersebut di menu Authentication → Settings → Authorized domains.`;
   }
   try {
     const parsed = JSON.parse(raw) as FirestoreErrorInfo;
@@ -124,14 +135,17 @@ export function formatReadableFirestoreError(error: unknown): string {
   return raw;
 }
 
-export async function testConnection(retriesLeft = 1): Promise<boolean> {
+export async function testConnection(retriesLeft = 2): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
       if (retriesLeft > 0) {
-        await new Promise((resolve) => window.setTimeout(resolve, 2000));
+        await new Promise((resolve) => window.setTimeout(resolve, 2500));
         return testConnection(retriesLeft - 1);
       }
       console.error('Please check your Firebase configuration.');

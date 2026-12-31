@@ -199,7 +199,7 @@ export function BackupView({
                 <p className="text-sm font-semibold">Backup Lengkap (.json)</p>
               </div>
               <p className="mt-2 text-xs text-slate-600 leading-relaxed">
-                Berisi profil madrasah, seluruh kelas, data siswa beserta kode QR, dan riwayat absensi (maks. 5.000 catatan terbaru). Dapat dipulihkan kembali ke aplikasi.
+                Berisi profil sekolah, seluruh kelas, data siswa beserta kode QR, dan riwayat absensi (maks. 5.000 catatan terbaru). Dapat dipulihkan kembali ke aplikasi.
               </p>
             </div>
             <button
@@ -220,7 +220,7 @@ export function BackupView({
                 <p className="text-sm font-semibold">Arsip Excel Multi-Sheet (.xlsx)</p>
               </div>
               <p className="mt-2 text-xs text-slate-600 leading-relaxed">
-                Satu file Excel berisi 4 lembar terpisah: Profil Madrasah, Data Kelas, Data Siswa, dan Riwayat Absensi. Praktis untuk dibuka di Microsoft Excel atau dicetak.
+                Satu file Excel berisi 4 lembar terpisah: Profil Sekolah, Data Kelas, Data Siswa, dan Riwayat Absensi. Praktis untuk dibuka di Microsoft Excel atau dicetak.
               </p>
             </div>
             <button
@@ -287,7 +287,7 @@ export function BackupView({
                 <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
                 <div className="text-xs text-emerald-950 space-y-0.5">
                   <p className="text-sm font-semibold">
-                    File backup valid — {restorePayload.madrasah?.name || 'Madrasah'}
+                    File backup valid — {restorePayload.madrasah?.name || 'Sekolah'}
                   </p>
                   <p>
                     Tanggal backup:{' '}

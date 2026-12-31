@@ -762,7 +762,7 @@ function FatihNayahQRApp() {
     setOnboardingError(null);
 
     const safeId = sanitizeSlugId(payload.madrasahId, 'mdr').slice(0, FIELD_LIMITS.maxId);
-    const displayName = clipString(user.displayName || 'Admin Madrasah', FIELD_LIMITS.maxDisplayName);
+    const displayName = clipString(user.displayName || 'Admin Sekolah', FIELD_LIMITS.maxDisplayName);
     const isGlobalAdmin = user.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
     const joinCode = generateJoinCode(safeId);
 
@@ -818,7 +818,7 @@ function FatihNayahQRApp() {
       }
 
       await batch.commit();
-      showToast('success', `Ruang madrasah ${payload.name} siap digunakan.`);
+      showToast('success', `Ruang sekolah ${payload.name} siap digunakan.`);
     } catch (err) {
       setOnboardingError(formatReadableFirestoreError(err));
     } finally {
@@ -1494,10 +1494,10 @@ function FatihNayahQRApp() {
       if ('logoUrl' in payload && Object.keys(payload).length === 1) {
         showToast(
           'success',
-          payload.logoUrl ? 'Logo madrasah berhasil diperbarui.' : 'Logo madrasah dikembalikan ke bawaan.'
+          payload.logoUrl ? 'Logo sekolah berhasil diperbarui.' : 'Logo sekolah dikembalikan ke bawaan.'
         );
       } else {
-        showToast('success', 'Pengaturan madrasah berhasil disimpan.');
+        showToast('success', 'Pengaturan sekolah berhasil disimpan.');
       }
     } catch (err) {
       showToast('error', formatReadableFirestoreError(err));
@@ -1589,7 +1589,7 @@ function FatihNayahQRApp() {
             onRequestAccess={handleRequestAccess}
             onSignOut={handleSignOut}
             submitting={onboardingSubmitting}
-            error="Data ruang madrasah tidak ditemukan. Silakan siapkan ulang ruang madrasah Anda."
+            error="Data ruang sekolah tidak ditemukan. Silakan siapkan ulang ruang sekolah Anda."
           />
         );
       }
@@ -1598,9 +1598,9 @@ function FatihNayahQRApp() {
           <div className="max-w-sm w-full bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-4">
             <AlertCircle className="mx-auto h-8 w-8 text-rose-600" />
             <div>
-              <h1 className="text-base font-semibold text-slate-900">Ruang Madrasah Tidak Ditemukan</h1>
+              <h1 className="text-base font-semibold text-slate-900">Ruang Sekolah Tidak Ditemukan</h1>
               <p className="mt-1 text-xs text-slate-600">
-                Hubungi admin utama <span className="font-mono">{BOOTSTRAPPED_ADMIN_EMAIL}</span> untuk memastikan ruang madrasah aktif.
+                Hubungi admin utama <span className="font-mono">{BOOTSTRAPPED_ADMIN_EMAIL}</span> untuk memastikan ruang sekolah aktif.
               </p>
             </div>
             <button
@@ -1618,7 +1618,7 @@ function FatihNayahQRApp() {
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="text-center">
           <div className="mx-auto h-8 w-8 rounded-full border-2 border-emerald-700 border-t-transparent animate-spin" />
-          <p className="mt-3 text-sm text-slate-600">Menyiapkan data madrasah...</p>
+          <p className="mt-3 text-sm text-slate-600">Menyiapkan data sekolah...</p>
         </div>
       </div>
     );

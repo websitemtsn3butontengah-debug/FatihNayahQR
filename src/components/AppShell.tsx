@@ -43,7 +43,7 @@ const VIEW_TITLES: Record<AppView, string> = {
   students: 'Siswa & Kartu QR',
   reports: 'Laporan Kehadiran',
   backup: 'Backup Data',
-  settings: 'Pengaturan Madrasah',
+  settings: 'Pengaturan Sekolah',
 };
 
 export function AppShell({
@@ -111,7 +111,7 @@ export function AppShell({
           <div className="min-w-0">
             <p className="text-xs font-semibold text-slate-900 truncate">{membership.displayName}</p>
             <p className="text-[11px] text-slate-500 truncate mt-0.5">
-              {membership.role === 'admin' ? 'Admin Madrasah' : 'Guru'} · {madrasah.name}
+              {membership.role === 'admin' ? 'Admin Sekolah' : 'Guru'} · {madrasah.name}
             </p>
             <p className="text-[11px] text-slate-400 truncate mt-0.5">{userEmail}</p>
           </div>
