@@ -248,6 +248,50 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidTeacher(data) {
+      return data.keys().hasAll(['name', 'gender', 'qrCode', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['nip', 'name', 'gender', 'subject', 'phone', 'qrCode', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        (!('nip' in data) || (data.nip is string && data.nip.size() <= 32 && data.nip.matches('^(|[a-zA-Z0-9_\\-\\s]{1,32})$'))) &&
+        isValidString(data.name, 2, 100) &&
+        data.gender in ['L', 'P'] &&
+        isValidOptionalString(data, 'subject', 60) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 20 && data.phone.matches('^(|[0-9+\\-\\s()]{7,20})$'))) &&
+        isValidString(data.qrCode, 6, 80) &&
+        data.qrCode.matches('^[a-zA-Z0-9_\\-:]+$') &&
+        data.status in ['aktif', 'cuti', 'nonaktif'] &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherAttendance(data) {
+      return data.keys().hasAll([
+          'teacherId', 'nip', 'teacherName', 'subject',
+          'date', 'status', 'checkInTime', 'checkOutTime', 'method',
+          'note', 'recordedBy', 'recordedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'teacherId', 'nip', 'teacherName', 'subject',
+          'date', 'status', 'checkInTime', 'checkOutTime', 'method',
+          'note', 'recordedBy', 'recordedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.teacherId) &&
+        data.teacherId.size() <= 80 &&
+        data.nip is string && data.nip.size() <= 32 && data.nip.matches('^(|[a-zA-Z0-9_\\-\\s]{1,32})$') &&
+        isValidString(data.teacherName, 2, 100) &&
+        data.subject is string && data.subject.size() <= 60 &&
+        isValidDateYMD(data.date) &&
+        data.status in ['hadir', 'terlambat', 'izin', 'sakit', 'alfa'] &&
+        data.checkInTime is string && (data.checkInTime.size() == 0 || isValidTimeHHMM(data.checkInTime)) &&
+        data.checkOutTime is string && (data.checkOutTime.size() == 0 || isValidTimeHHMM(data.checkOutTime)) &&
+        data.method in ['qr', 'manual'] &&
+        isValidString(data.note, 0, 240) &&
+        isValidId(data.recordedBy) &&
+        isValidString(data.recordedByName, 1, 100) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ---------- /users/{userId} (PII isolated: owner or bootstrapped admin only) ----------
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isBootstrappedAdmin());
@@ -475,6 +519,83 @@ service cloud.firestore {
               ])
             ) ||
             // Tier 2: Active teacher can record check-out or adjust status/note
+            (
+              isActiveMadrasahMember(madrasahId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'checkInTime', 'checkOutTime', 'method',
+                'note', 'recordedByName', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(madrasahId) && isValidId(attendanceId) && isMadrasahAdmin(madrasahId);
+      }
+
+      // ---------- /madrasahs/{madrasahId}/teachers/{teacherId} ----------
+      match /teachers/{teacherId} {
+        allow get: if isValidId(madrasahId) && isValidId(teacherId) && isActiveMadrasahMember(madrasahId);
+        allow list: if isValidId(madrasahId) && isActiveMadrasahMember(madrasahId);
+
+        allow create: if isVerified() &&
+          isValidId(madrasahId) &&
+          isValidId(teacherId) &&
+          isValidTeacher(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          existsAfter(madrasahDocPath(madrasahId)) &&
+          isMadrasahAdmin(madrasahId);
+
+        allow update: if isVerified() &&
+          isValidId(madrasahId) &&
+          isValidId(teacherId) &&
+          isValidTeacher(incoming()) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isMadrasahAdmin(madrasahId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['nip', 'name', 'gender', 'subject', 'phone', 'qrCode', 'status', 'updatedAt']);
+
+        allow delete: if isValidId(madrasahId) && isValidId(teacherId) && isMadrasahAdmin(madrasahId);
+      }
+
+      // ---------- /madrasahs/{madrasahId}/teacherAttendance/{attendanceId} ----------
+      match /teacherAttendance/{attendanceId} {
+        allow get: if isValidId(madrasahId) && isValidId(attendanceId) && isActiveMadrasahMember(madrasahId);
+        allow list: if isValidId(madrasahId) && isActiveMadrasahMember(madrasahId);
+
+        allow create: if isVerified() &&
+          isValidId(madrasahId) &&
+          isValidId(attendanceId) &&
+          isValidTeacherAttendance(incoming()) &&
+          attendanceId == (incoming().date + '_' + incoming().teacherId) &&
+          incoming().recordedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          existsAfter(madrasahDocPath(madrasahId)) &&
+          existsAfter(/databases/$(database)/documents/madrasahs/$(madrasahId)/teachers/$(incoming().teacherId)) &&
+          isActiveMadrasahMember(madrasahId);
+
+        allow update: if isVerified() &&
+          isValidId(madrasahId) &&
+          isValidId(attendanceId) &&
+          isValidTeacherAttendance(incoming()) &&
+          incoming().teacherId == existing().teacherId &&
+          incoming().date == existing().date &&
+          incoming().recordedBy == existing().recordedBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            // Tier 1: School admin can correct any mutable teacher attendance field
+            (
+              isMadrasahAdmin(madrasahId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'nip', 'teacherName', 'subject',
+                'status', 'checkInTime', 'checkOutTime', 'method',
+                'note', 'recordedByName', 'updatedAt'
+              ])
+            ) ||
+            // Tier 2: Active member can record check-out or adjust status/note
             (
               isActiveMadrasahMember(madrasahId) &&
               incoming().diff(existing()).affectedKeys().hasOnly([

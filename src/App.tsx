@@ -44,11 +44,15 @@ import type {
   MemberStatus,
   Student,
   StudentStatus,
+  Teacher,
+  TeacherAttendanceRecord,
+  TeacherStatus,
   UserProfile,
   UserRole,
 } from './types';
 import {
   buildStudentQrCode,
+  buildTeacherQrCode,
   clipString,
   FIELD_LIMITS,
   generateJoinCode,
@@ -61,7 +65,7 @@ import {
   getTodayDateString,
   STATUS_META,
 } from './utils/attendance';
-import { seedSampleMadrasahData } from './utils/demoData';
+import { seedSampleMadrasahData, seedSampleTeachersData } from './utils/demoData';
 import {
   extractGradeFromClassName,
   type ParsedImportRow,
@@ -74,6 +78,7 @@ import { AppShell } from './components/AppShell';
 import { DashboardView } from './components/DashboardView';
 import { ScannerView, type ScanMode } from './components/ScannerView';
 import { StudentsView } from './components/StudentsView';
+import { TeachersView } from './components/TeachersView';
 import { ReportsView } from './components/ReportsView';
 import { BackupView } from './components/BackupView';
 import { SettingsView } from './components/SettingsView';
@@ -101,26 +106,33 @@ function FatihNayahQRApp() {
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [classes, setClasses] = useState<ClassRoom[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [todayRecords, setTodayRecords] = useState<AttendanceRecord[]>([]);
+  const [todayTeacherRecords, setTodayTeacherRecords] = useState<TeacherAttendanceRecord[]>([]);
   const [reportRecords, setReportRecords] = useState<AttendanceRecord[]>([]);
+  const [teacherReportRecords, setTeacherReportRecords] = useState<TeacherAttendanceRecord[]>([]);
 
   const [activeView, setActiveView] = useState<AppView>('dashboard');
   const [selectedReportDate, setSelectedReportDate] = useState<string>(getTodayDateString);
+  const [selectedTeacherReportDate, setSelectedTeacherReportDate] = useState<string>(getTodayDateString);
   const [onboardingSubmitting, setOnboardingSubmitting] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
   const [catalogRefreshing, setCatalogRefreshing] = useState(false);
   const [reportsRefreshing, setReportsRefreshing] = useState(false);
+  const [teacherRecordsRefreshing, setTeacherRecordsRefreshing] = useState(false);
   const [weeklyPastRecords, setWeeklyPastRecords] = useState<AttendanceRecord[]>([]);
   const [weeklyRefreshing, setWeeklyRefreshing] = useState(false);
   const [pendingCountOverride, setPendingCountOverride] = useState(0);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const reportCacheRef = React.useRef<Map<string, AttendanceRecord[]>>(new Map());
+  const teacherReportCacheRef = React.useRef<Map<string, TeacherAttendanceRecord[]>>(new Map());
   const catalogVersionLoadedRef = React.useRef<string | null>(null);
   const pendingLocalMutationAtRef = React.useRef<number>(0);
   const classesRef = React.useRef<ClassRoom[]>([]);
   const studentsRef = React.useRef<Student[]>([]);
+  const teachersRef = React.useRef<Teacher[]>([]);
 
   useEffect(() => {
     classesRef.current = classes;
@@ -129,6 +141,10 @@ function FatihNayahQRApp() {
   useEffect(() => {
     studentsRef.current = students;
   }, [students]);
+
+  useEffect(() => {
+    teachersRef.current = teachers;
+  }, [teachers]);
 
   const todayDate = getTodayDateString();
   const activeMadrasahId = profile?.madrasahId || null;
@@ -165,11 +181,15 @@ function FatihNayahQRApp() {
         setAllUsers([]);
         setClasses([]);
         setStudents([]);
+        setTeachers([]);
         setTodayRecords([]);
+        setTodayTeacherRecords([]);
         setReportRecords([]);
+        setTeacherReportRecords([]);
         setWeeklyPastRecords([]);
         setPendingCountOverride(0);
         reportCacheRef.current.clear();
+        teacherReportCacheRef.current.clear();
         catalogVersionLoadedRef.current = null;
         pendingLocalMutationAtRef.current = 0;
       } else {
@@ -372,19 +392,25 @@ function FatihNayahQRApp() {
   const madrasahVersionMillis = madrasah?.updatedAt?.toMillis?.() ?? null;
 
   const commitLocalCatalog = useCallback(
-    (nextClasses: ClassRoom[], nextStudents: Student[]) => {
+    (nextClasses: ClassRoom[], nextStudents: Student[], nextTeachers?: Teacher[]) => {
       const sortedClasses = [...nextClasses].sort((a, b) => a.name.localeCompare(b.name));
       const sortedStudents = [...nextStudents].sort((a, b) => a.name.localeCompare(b.name));
+      const sortedTeachers = [...(nextTeachers ?? teachersRef.current)].sort((a, b) =>
+        a.name.localeCompare(b.name)
+      );
       classesRef.current = sortedClasses;
       studentsRef.current = sortedStudents;
+      teachersRef.current = sortedTeachers;
       setClasses(sortedClasses);
       setStudents(sortedStudents);
+      setTeachers(sortedTeachers);
       if (activeMadrasahId) {
         void writeCatalogCache(
           activeMadrasahId,
           madrasahVersionMillis ?? 0,
           sortedClasses,
-          sortedStudents
+          sortedStudents,
+          sortedTeachers
         );
       }
     },
@@ -420,10 +446,13 @@ function FatihNayahQRApp() {
       } else if (versionMillis > 0) {
         const cached = await readCatalogCache(activeMadrasahId);
         if (cached && cached.versionMillis === versionMillis) {
+          const cachedTeachers = cached.teachers || [];
           classesRef.current = cached.classes;
           studentsRef.current = cached.students;
+          teachersRef.current = cachedTeachers;
           setClasses(cached.classes);
           setStudents(cached.students);
+          setTeachers(cachedTeachers);
           catalogVersionLoadedRef.current = versionKey;
           return;
         }
@@ -433,9 +462,11 @@ function FatihNayahQRApp() {
       try {
         const classesPath = `madrasahs/${activeMadrasahId}/classes`;
         const studentsPath = `madrasahs/${activeMadrasahId}/students`;
-        const [classesSnap, studentsSnap] = await Promise.all([
+        const teachersPath = `madrasahs/${activeMadrasahId}/teachers`;
+        const [classesSnap, studentsSnap, teachersSnap] = await Promise.all([
           getDocs(query(collection(db, classesPath), limit(100))),
           getDocs(query(collection(db, studentsPath), limit(500))),
+          getDocs(query(collection(db, teachersPath), limit(300))),
         ]);
         const nextClasses = classesSnap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<ClassRoom, 'id'>) }))
@@ -443,12 +474,23 @@ function FatihNayahQRApp() {
         const nextStudents = studentsSnap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<Student, 'id'>) }))
           .sort((a, b) => a.name.localeCompare(b.name));
+        const nextTeachers = teachersSnap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Teacher, 'id'>) }))
+          .sort((a, b) => a.name.localeCompare(b.name));
         classesRef.current = nextClasses;
         studentsRef.current = nextStudents;
+        teachersRef.current = nextTeachers;
         setClasses(nextClasses);
         setStudents(nextStudents);
+        setTeachers(nextTeachers);
         catalogVersionLoadedRef.current = versionKey;
-        await writeCatalogCache(activeMadrasahId, versionMillis, nextClasses, nextStudents);
+        await writeCatalogCache(
+          activeMadrasahId,
+          versionMillis,
+          nextClasses,
+          nextStudents,
+          nextTeachers
+        );
       } catch (err) {
         handleFirestoreError(err, OperationType.LIST, `madrasahs/${activeMadrasahId}/students`);
       } finally {
@@ -458,11 +500,12 @@ function FatihNayahQRApp() {
     [authReady, uid, activeMadrasahId, isActiveMember, madrasahVersionMillis]
   );
 
-  // Sync classes & students via IndexedDB cache keyed by madrasah.updatedAt
+  // Sync classes, students & teachers via IndexedDB cache keyed by madrasah.updatedAt
   useEffect(() => {
     if (!authReady || !uid || !activeMadrasahId || !isActiveMember) {
       setClasses([]);
       setStudents([]);
+      setTeachers([]);
       catalogVersionLoadedRef.current = null;
       return;
     }
@@ -472,7 +515,7 @@ function FatihNayahQRApp() {
     const versionKey = `${activeMadrasahId}:${versionMillis}`;
     if (catalogVersionLoadedRef.current === versionKey) return;
 
-    // Advance cache token locally after this device's own admin edit (saves re-reading all students)
+    // Advance cache token locally after this device's own admin edit (saves re-reading all docs)
     if (
       pendingLocalMutationAtRef.current > 0 &&
       Date.now() - pendingLocalMutationAtRef.current < 15000 &&
@@ -486,7 +529,8 @@ function FatihNayahQRApp() {
         activeMadrasahId,
         versionMillis,
         classesRef.current,
-        studentsRef.current
+        studentsRef.current,
+        teachersRef.current
       );
       return;
     }
@@ -503,7 +547,7 @@ function FatihNayahQRApp() {
     refreshCatalog,
   ]);
 
-  // Today's attendance real-time listener (bounded)
+  // Today's student attendance real-time listener (bounded)
   useEffect(() => {
     if (!authReady || !uid || !activeMadrasahId || !isActiveMember) {
       setTodayRecords([]);
@@ -523,6 +567,34 @@ function FatihNayahQRApp() {
           ...(d.data() as Omit<AttendanceRecord, 'id'>),
         }));
         setTodayRecords(list);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    );
+    return unsub;
+  }, [authReady, uid, activeMadrasahId, isActiveMember, todayDate]);
+
+  // Today's teacher attendance real-time listener (bounded)
+  useEffect(() => {
+    if (!authReady || !uid || !activeMadrasahId || !isActiveMember) {
+      setTodayTeacherRecords([]);
+      return;
+    }
+    const path = `madrasahs/${activeMadrasahId}/teacherAttendance`;
+    const q = query(
+      collection(db, path),
+      where('date', '==', todayDate),
+      limit(300)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<TeacherAttendanceRecord, 'id'>),
+        }));
+        setTodayTeacherRecords(list);
       },
       (err) => {
         handleFirestoreError(err, OperationType.LIST, path);
@@ -634,6 +706,63 @@ function FatihNayahQRApp() {
     const pastOnly = weeklyPastRecords.filter((r) => r.date !== todayDate);
     return [...pastOnly, ...todayRecords];
   }, [weeklyPastRecords, todayDate, todayRecords]);
+
+  // Cached single-day teacher attendance fetch for historical dates
+  const refreshTeacherRecords = useCallback(
+    async (force = false) => {
+      if (!authReady || !uid || !activeMadrasahId || !isActiveMember) return;
+      if (selectedTeacherReportDate === todayDate) {
+        setTeacherReportRecords([]);
+        return;
+      }
+      const cacheKey = `${activeMadrasahId}:${selectedTeacherReportDate}`;
+      if (!force) {
+        const cached = teacherReportCacheRef.current.get(cacheKey);
+        if (cached) {
+          setTeacherReportRecords(cached);
+          return;
+        }
+      }
+      const path = `madrasahs/${activeMadrasahId}/teacherAttendance`;
+      setTeacherRecordsRefreshing(true);
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db, path),
+            where('date', '==', selectedTeacherReportDate),
+            limit(300)
+          )
+        );
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<TeacherAttendanceRecord, 'id'>),
+        }));
+        if (teacherReportCacheRef.current.size >= 16) {
+          const oldestKey = teacherReportCacheRef.current.keys().next().value;
+          if (oldestKey) teacherReportCacheRef.current.delete(oldestKey);
+        }
+        teacherReportCacheRef.current.set(cacheKey, list);
+        setTeacherReportRecords(list);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      } finally {
+        setTeacherRecordsRefreshing(false);
+      }
+    },
+    [authReady, uid, activeMadrasahId, isActiveMember, selectedTeacherReportDate, todayDate]
+  );
+
+  useEffect(() => {
+    if (!authReady || !uid || !activeMadrasahId || !isActiveMember || activeView !== 'teachers') {
+      return;
+    }
+    void refreshTeacherRecords(false);
+  }, [authReady, uid, activeMadrasahId, isActiveMember, activeView, refreshTeacherRecords]);
+
+  const displayedTeacherRecords = useMemo(
+    () => (selectedTeacherReportDate === todayDate ? todayTeacherRecords : teacherReportRecords),
+    [selectedTeacherReportDate, todayDate, todayTeacherRecords, teacherReportRecords]
+  );
 
   // Members listener (strictly super admin only: mtsn3butontengahmawasangka@gmail.com)
   useEffect(() => {
@@ -1130,6 +1259,314 @@ function FatihNayahQRApp() {
     } catch (err) {
       showToast('error', formatReadableFirestoreError(err));
       handleFirestoreError(err, OperationType.WRITE, `madrasahs/${madrasah.id}/attendance/${docId}`);
+    }
+  };
+
+  // Seed Sample Teachers (one-click, 3 docs)
+  const handleSeedTeachers = async () => {
+    if (!madrasah || !user || !isAdmin) return;
+    setSeeding(true);
+    try {
+      const res = await seedSampleTeachersData(madrasah.id, user.uid);
+      await touchMadrasahCatalog();
+      await refreshCatalog(true);
+      showToast('success', `Berhasil menambahkan ${res.teachersCreated} data guru contoh.`);
+    } catch (err) {
+      showToast('error', formatReadableFirestoreError(err));
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  // Teacher CRUD
+  const handleSaveTeacher = async (payload: {
+    id?: string;
+    nip: string;
+    name: string;
+    gender: Gender;
+    subject: string;
+    phone: string;
+    status: TeacherStatus;
+  }) => {
+    if (!madrasah || !user) return;
+    const safeNip = clipString(payload.nip.trim(), FIELD_LIMITS.maxTeacherNip);
+    const safeName = clipString(payload.name.trim(), FIELD_LIMITS.maxDisplayName);
+    const safeSubject = clipString(payload.subject.trim(), FIELD_LIMITS.maxSubject);
+    const safePhone = payload.phone.trim().slice(0, FIELD_LIMITS.maxParentPhone);
+    const teacherId =
+      payload.id || `g-${sanitizeSlugId(safeNip || safeName, 'gru')}`.slice(0, FIELD_LIMITS.maxId);
+    const ref = doc(db, 'madrasahs', madrasah.id, 'teachers', teacherId);
+    const qrCode = buildTeacherQrCode(madrasah.id, safeNip || teacherId);
+
+    try {
+      if (payload.id) {
+        const existing = teachersRef.current.find((t) => t.id === teacherId);
+        await updateDoc(ref, {
+          nip: safeNip,
+          name: safeName,
+          gender: payload.gender,
+          subject: safeSubject,
+          phone: safePhone,
+          qrCode,
+          status: payload.status,
+          updatedAt: serverTimestamp(),
+        });
+        const nextTeacher: Teacher = {
+          id: teacherId,
+          nip: safeNip,
+          name: safeName,
+          gender: payload.gender,
+          subject: safeSubject,
+          phone: safePhone,
+          qrCode,
+          status: payload.status,
+          createdBy: existing?.createdBy || user.uid,
+        };
+        commitLocalCatalog(classesRef.current, studentsRef.current, [
+          ...teachersRef.current.filter((t) => t.id !== teacherId),
+          nextTeacher,
+        ]);
+        await touchMadrasahCatalog(true);
+        showToast('success', `Data guru ${safeName} diperbarui.`);
+      } else {
+        await setDoc(ref, {
+          nip: safeNip,
+          name: safeName,
+          gender: payload.gender,
+          subject: safeSubject,
+          phone: safePhone,
+          qrCode,
+          status: payload.status,
+          createdBy: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        const nextTeacher: Teacher = {
+          id: teacherId,
+          nip: safeNip,
+          name: safeName,
+          gender: payload.gender,
+          subject: safeSubject,
+          phone: safePhone,
+          qrCode,
+          status: payload.status,
+          createdBy: user.uid,
+        };
+        commitLocalCatalog(classesRef.current, studentsRef.current, [
+          ...teachersRef.current.filter((t) => t.id !== teacherId),
+          nextTeacher,
+        ]);
+        await touchMadrasahCatalog(true);
+        showToast('success', `Guru ${safeName} berhasil ditambahkan.`);
+      }
+    } catch (err) {
+      showToast('error', formatReadableFirestoreError(err));
+      throw err;
+    }
+  };
+
+  const handleDeleteTeacher = async (teacher: Teacher) => {
+    if (!madrasah) return;
+    try {
+      await deleteDoc(doc(db, 'madrasahs', madrasah.id, 'teachers', teacher.id));
+      commitLocalCatalog(
+        classesRef.current,
+        studentsRef.current,
+        teachersRef.current.filter((t) => t.id !== teacher.id)
+      );
+      await touchMadrasahCatalog(true);
+      showToast('success', `Data guru ${teacher.name} dihapus.`);
+    } catch (err) {
+      showToast('error', formatReadableFirestoreError(err));
+    }
+  };
+
+  // Record Teacher QR Scan Attendance
+  const handleRecordTeacherScan = async (
+    teacher: Teacher,
+    mode: ScanMode
+  ): Promise<{ outcome: 'created' | 'checked_out' | 'already_in' | 'already_out'; statusLabel: string; time: string }> => {
+    if (!madrasah || !user || !effectiveMembership) {
+      throw new Error('Sesi belum siap.');
+    }
+    const actorName = clipString(effectiveMembership.displayName, FIELD_LIMITS.maxDisplayName);
+    const nowTime = getCurrentTimeHHMM();
+    const docId = `${todayDate}_${teacher.id}`;
+    const docRef = doc(db, 'madrasahs', madrasah.id, 'teacherAttendance', docId);
+    const existingRec = todayTeacherRecords.find((r) => r.id === docId);
+
+    try {
+      if (mode === 'masuk') {
+        if (existingRec) {
+          return {
+            outcome: 'already_in',
+            statusLabel: STATUS_META[existingRec.status].label,
+            time: existingRec.checkInTime || nowTime,
+          };
+        }
+        const computedStatus = determineCheckInStatus(nowTime, madrasah.lateAfterTime);
+        await setDoc(docRef, {
+          teacherId: teacher.id,
+          nip: teacher.nip || '',
+          teacherName: teacher.name,
+          subject: teacher.subject || '',
+          date: todayDate,
+          status: computedStatus,
+          checkInTime: nowTime,
+          checkOutTime: '',
+          method: 'qr',
+          note: '',
+          recordedBy: user.uid,
+          recordedByName: actorName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return {
+          outcome: 'created',
+          statusLabel: STATUS_META[computedStatus].label,
+          time: nowTime,
+        };
+      } else {
+        if (existingRec) {
+          if (existingRec.checkOutTime) {
+            return {
+              outcome: 'already_out',
+              statusLabel: 'Pulang',
+              time: existingRec.checkOutTime,
+            };
+          }
+          await updateDoc(docRef, {
+            checkOutTime: nowTime,
+            method: 'qr',
+            recordedByName: actorName,
+            updatedAt: serverTimestamp(),
+          });
+          return {
+            outcome: 'checked_out',
+            statusLabel: 'Pulang',
+            time: nowTime,
+          };
+        } else {
+          const computedStatus = determineCheckInStatus(nowTime, madrasah.lateAfterTime);
+          await setDoc(docRef, {
+            teacherId: teacher.id,
+            nip: teacher.nip || '',
+            teacherName: teacher.name,
+            subject: teacher.subject || '',
+            date: todayDate,
+            status: computedStatus,
+            checkInTime: '',
+            checkOutTime: nowTime,
+            method: 'qr',
+            note: 'Scan pulang tanpa absen masuk',
+            recordedBy: user.uid,
+            recordedByName: actorName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          return {
+            outcome: 'checked_out',
+            statusLabel: 'Pulang',
+            time: nowTime,
+          };
+        }
+      }
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        OperationType.WRITE,
+        `madrasahs/${madrasah.id}/teacherAttendance/${docId}`
+      );
+    }
+  };
+
+  // Manual Teacher Attendance Edit from TeachersView
+  const handleManualTeacherAttendance = async (payload: {
+    teacher: Teacher;
+    date: string;
+    status: AttendanceStatus;
+    checkInTime: string;
+    checkOutTime: string;
+    note: string;
+  }) => {
+    if (!madrasah || !user || !effectiveMembership) return;
+    const actorName = clipString(effectiveMembership.displayName, FIELD_LIMITS.maxDisplayName);
+    const docId = `${payload.date}_${payload.teacher.id}`;
+    const docRef = doc(db, 'madrasahs', madrasah.id, 'teacherAttendance', docId);
+    const existingRec =
+      displayedTeacherRecords.find((r) => r.id === docId) ||
+      todayTeacherRecords.find((r) => r.id === docId);
+
+    const safeNote = clipString(payload.note, FIELD_LIMITS.maxNote);
+    try {
+      if (existingRec) {
+        await updateDoc(docRef, {
+          status: payload.status,
+          checkInTime: payload.checkInTime,
+          checkOutTime: payload.checkOutTime,
+          method: 'manual',
+          note: safeNote,
+          recordedByName: actorName,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(docRef, {
+          teacherId: payload.teacher.id,
+          nip: payload.teacher.nip || '',
+          teacherName: payload.teacher.name,
+          subject: payload.teacher.subject || '',
+          date: payload.date,
+          status: payload.status,
+          checkInTime: payload.checkInTime,
+          checkOutTime: payload.checkOutTime,
+          method: 'manual',
+          note: safeNote,
+          recordedBy: user.uid,
+          recordedByName: actorName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      if (payload.date !== todayDate) {
+        const updatedRecord: TeacherAttendanceRecord = {
+          id: docId,
+          teacherId: payload.teacher.id,
+          nip: payload.teacher.nip || '',
+          teacherName: payload.teacher.name,
+          subject: payload.teacher.subject || '',
+          date: payload.date,
+          status: payload.status,
+          checkInTime: payload.checkInTime,
+          checkOutTime: payload.checkOutTime,
+          method: 'manual',
+          note: safeNote,
+          recordedBy: existingRec?.recordedBy || user.uid,
+          recordedByName: actorName,
+        };
+        setTeacherReportRecords((prev) => [
+          ...prev.filter((r) => r.id !== docId),
+          updatedRecord,
+        ]);
+        const cacheKey = `${madrasah.id}:${payload.date}`;
+        const cachedList = teacherReportCacheRef.current.get(cacheKey);
+        if (cachedList) {
+          teacherReportCacheRef.current.set(cacheKey, [
+            ...cachedList.filter((r) => r.id !== docId),
+            updatedRecord,
+          ]);
+        }
+      }
+      showToast(
+        'success',
+        `Absensi ${payload.teacher.name} disimpan (${STATUS_META[payload.status].label}).`
+      );
+    } catch (err) {
+      showToast('error', formatReadableFirestoreError(err));
+      handleFirestoreError(
+        err,
+        OperationType.WRITE,
+        `madrasahs/${madrasah.id}/teacherAttendance/${docId}`
+      );
     }
   };
 
@@ -1648,6 +2085,11 @@ function FatihNayahQRApp() {
             weeklyRefreshing={weeklyRefreshing}
             onRefreshWeekly={() => refreshWeekly(true)}
             todayDate={todayDate}
+            teacherCount={teachers.filter((t) => t.status === 'aktif').length}
+            teacherPresentCount={
+              todayTeacherRecords.filter((r) => r.status === 'hadir' || r.status === 'terlambat')
+                .length
+            }
             isAdmin={isAdmin}
             pendingAccessCount={pendingAccessCount}
             onNavigate={setActiveView}
@@ -1660,9 +2102,12 @@ function FatihNayahQRApp() {
           <ScannerView
             madrasah={madrasah}
             students={students}
+            teachers={teachers}
             todayRecords={todayRecords}
+            todayTeacherRecords={todayTeacherRecords}
             todayDate={todayDate}
             onRecordScan={handleRecordScan}
+            onRecordTeacherScan={handleRecordTeacherScan}
           />
         )}
 
@@ -1681,6 +2126,26 @@ function FatihNayahQRApp() {
             seeding={seeding}
             onRefreshCatalog={() => refreshCatalog(true)}
             refreshing={catalogRefreshing}
+          />
+        )}
+
+        {activeView === 'teachers' && (
+          <TeachersView
+            madrasah={madrasah}
+            teachers={teachers}
+            records={displayedTeacherRecords}
+            selectedDate={selectedTeacherReportDate}
+            onChangeDate={setSelectedTeacherReportDate}
+            isAdmin={isAdmin}
+            onSaveTeacher={handleSaveTeacher}
+            onDeleteTeacher={handleDeleteTeacher}
+            onManualAttendance={handleManualTeacherAttendance}
+            onSeedTeachers={handleSeedTeachers}
+            seeding={seeding}
+            onRefreshCatalog={() => refreshCatalog(true)}
+            catalogRefreshing={catalogRefreshing}
+            onRefreshRecords={() => refreshTeacherRecords(true)}
+            recordsRefreshing={teacherRecordsRefreshing}
           />
         )}
 
@@ -1711,8 +2176,10 @@ function FatihNayahQRApp() {
             onNotify={showToast}
             onRestoreComplete={async () => {
               reportCacheRef.current.clear();
+              teacherReportCacheRef.current.clear();
               setWeeklyPastRecords([]);
               setReportRecords([]);
+              setTeacherReportRecords([]);
               await touchMadrasahCatalog();
               await refreshCatalog(true);
             }}

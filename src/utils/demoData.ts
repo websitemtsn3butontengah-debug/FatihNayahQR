@@ -1,6 +1,6 @@
 import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { buildStudentQrCode } from '../types';
+import { buildStudentQrCode, buildTeacherQrCode } from '../types';
 
 /**
  * Explicit one-click sample seeding (strictly <= 10 docs total: 2 classes + 8 students)
@@ -61,6 +61,46 @@ export async function seedSampleMadrasahData(
 
     await batch.commit();
     return { classesCreated: classes.length, studentsCreated: students.length };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+/**
+ * Explicit one-click sample teacher seeding (3 docs total).
+ * Only invoked by an authenticated admin when the teacher list is empty.
+ */
+export async function seedSampleTeachersData(
+  madrasahId: string,
+  creatorUid: string
+): Promise<{ teachersCreated: number }> {
+  const path = `madrasahs/${madrasahId}/teachers`;
+  try {
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+
+    const teachers = [
+      { id: 'g-001', nip: '198504122010011001', name: 'Ahmad Fauzi, S.Ag.', gender: 'L', subject: 'Pendidikan Agama Islam' },
+      { id: 'g-002', nip: '198907232014022003', name: 'Siti Aminah, S.Pd.', gender: 'P', subject: 'Matematika' },
+      { id: 'g-003', nip: '199311052019031002', name: 'Budi Santoso, S.Pd.', gender: 'L', subject: 'Bahasa Indonesia' },
+    ] as const;
+
+    for (const t of teachers) {
+      batch.set(doc(db, 'madrasahs', madrasahId, 'teachers', t.id), {
+        nip: t.nip,
+        name: t.name,
+        gender: t.gender,
+        subject: t.subject,
+        qrCode: buildTeacherQrCode(madrasahId, t.nip),
+        status: 'aktif',
+        createdBy: creatorUid,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    await batch.commit();
+    return { teachersCreated: teachers.length };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

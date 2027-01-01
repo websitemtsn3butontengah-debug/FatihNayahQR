@@ -12,7 +12,7 @@ import {
   VolumeX,
   MessageCircle,
 } from 'lucide-react';
-import type { AttendanceRecord, Madrasah, Student } from '../types';
+import type { AttendanceRecord, Madrasah, Student, Teacher, TeacherAttendanceRecord } from '../types';
 import {
   formatIndonesianDate,
   getCurrentTimeHHMM,
@@ -28,15 +28,19 @@ interface ScanOutcome {
   title: string;
   subtitle: string;
   time: string;
+  badge?: 'GURU' | 'SISWA';
   waUrl?: string | null;
 }
 
 interface ScannerViewProps {
   madrasah: Madrasah;
   students: Student[];
+  teachers: Teacher[];
   todayRecords: AttendanceRecord[];
+  todayTeacherRecords: TeacherAttendanceRecord[];
   todayDate: string;
   onRecordScan: (student: Student, mode: ScanMode) => Promise<{ outcome: 'created' | 'checked_out' | 'already_in' | 'already_out'; statusLabel: string; time: string }>;
+  onRecordTeacherScan: (teacher: Teacher, mode: ScanMode) => Promise<{ outcome: 'created' | 'checked_out' | 'already_in' | 'already_out'; statusLabel: string; time: string }>;
 }
 
 const READER_ELEMENT_ID = 'hm-qr-reader-container';
@@ -44,11 +48,15 @@ const READER_ELEMENT_ID = 'hm-qr-reader-container';
 export function ScannerView({
   madrasah,
   students,
+  teachers,
   todayRecords,
+  todayTeacherRecords,
   todayDate,
   onRecordScan,
+  onRecordTeacherScan,
 }: ScannerViewProps) {
   const [scanMode, setScanMode] = useState<ScanMode>('masuk');
+  const [recentTab, setRecentTab] = useState<'all' | 'siswa' | 'guru'>('all');
   const [cameraActive, setCameraActive] = useState(false);
   const [startingCamera, setStartingCamera] = useState(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
@@ -68,6 +76,11 @@ export function ScannerView({
     [students]
   );
 
+  const activeTeachers = useMemo(
+    () => teachers.filter((t) => t.status === 'aktif'),
+    [teachers]
+  );
+
   const findStudentByCode = useCallback(
     (rawText: string): Student | undefined => {
       const normalized = rawText.trim();
@@ -80,6 +93,20 @@ export function ScannerView({
       );
     },
     [activeStudents]
+  );
+
+  const findTeacherByCode = useCallback(
+    (rawText: string): Teacher | undefined => {
+      const normalized = rawText.trim();
+      if (!normalized) return undefined;
+      return activeTeachers.find(
+        (t) =>
+          t.qrCode.toLowerCase() === normalized.toLowerCase() ||
+          (t.nip && t.nip.toLowerCase() === normalized.toLowerCase()) ||
+          t.id.toLowerCase() === normalized.toLowerCase()
+      );
+    },
+    [activeTeachers]
   );
 
   const handleDecodedValue = useCallback(
@@ -96,13 +123,18 @@ export function ScannerView({
       }
       lastDecodedRef.current = { code, at: nowMs };
 
-      const student = findStudentByCode(code);
-      if (!student) {
+      // Check teacher QR (HMG:...) first, then student QR (HM:...)
+      const teacher = code.toUpperCase().startsWith('HMG:')
+        ? findTeacherByCode(code)
+        : findTeacherByCode(code);
+      const student = teacher ? undefined : findStudentByCode(code);
+
+      if (!teacher && !student) {
         if (soundEnabled) playScanBeep('error');
         setLastOutcome({
           kind: 'error',
           title: 'QR code tidak dikenali',
-          subtitle: `Kode "${code.slice(0, 48)}" tidak cocok dengan siswa aktif di ${madrasah.name}.`,
+          subtitle: `Kode "${code.slice(0, 48)}" tidak cocok dengan siswa maupun guru aktif di ${madrasah.name}.`,
           time: getCurrentTimeHHMM(),
         });
         return;
@@ -111,11 +143,57 @@ export function ScannerView({
       processingRef.current = true;
       setProcessing(true);
       try {
+        if (teacher) {
+          const res = await onRecordTeacherScan(teacher, scanMode);
+          const roleSub = teacher.subject ? `${teacher.subject}` : 'Guru';
+          const nipSub = teacher.nip ? ` · NIP ${teacher.nip}` : '';
+          if (res.outcome === 'created') {
+            if (soundEnabled) playScanBeep('success');
+            setLastOutcome({
+              kind: 'success',
+              badge: 'GURU',
+              title: `${teacher.name} — ${res.statusLabel}`,
+              subtitle: `${roleSub}${nipSub} · Absen masuk guru tercatat.`,
+              time: res.time,
+            });
+          } else if (res.outcome === 'checked_out') {
+            if (soundEnabled) playScanBeep('success');
+            setLastOutcome({
+              kind: 'success',
+              badge: 'GURU',
+              title: `${teacher.name} — Pulang Tercatat`,
+              subtitle: `${roleSub}${nipSub} · Absen pulang guru berhasil.`,
+              time: res.time,
+            });
+          } else if (res.outcome === 'already_in') {
+            if (soundEnabled) playScanBeep('warning');
+            setLastOutcome({
+              kind: 'warning',
+              badge: 'GURU',
+              title: `${teacher.name} sudah absen masuk`,
+              subtitle: `${roleSub} · Tercatat pukul ${res.time} (${res.statusLabel}).`,
+              time: res.time,
+            });
+          } else {
+            if (soundEnabled) playScanBeep('warning');
+            setLastOutcome({
+              kind: 'warning',
+              badge: 'GURU',
+              title: `${teacher.name} sudah absen pulang`,
+              subtitle: `${roleSub} · Tercatat pulang pukul ${res.time}.`,
+              time: res.time,
+            });
+          }
+          return;
+        }
+
+        if (!student) return;
         const res = await onRecordScan(student, scanMode);
         if (res.outcome === 'created') {
           if (soundEnabled) playScanBeep('success');
           setLastOutcome({
             kind: 'success',
+            badge: 'SISWA',
             title: `${student.name} — ${res.statusLabel}`,
             subtitle: `Kelas ${student.className} · NISN ${student.nisn} · Absen masuk tercatat.`,
             time: res.time,
@@ -134,6 +212,7 @@ export function ScannerView({
           if (soundEnabled) playScanBeep('success');
           setLastOutcome({
             kind: 'success',
+            badge: 'SISWA',
             title: `${student.name} — Pulang Tercatat`,
             subtitle: `Kelas ${student.className} · NISN ${student.nisn} · Absen pulang berhasil.`,
             time: res.time,
@@ -152,6 +231,7 @@ export function ScannerView({
           if (soundEnabled) playScanBeep('warning');
           setLastOutcome({
             kind: 'warning',
+            badge: 'SISWA',
             title: `${student.name} sudah absen masuk`,
             subtitle: `Kelas ${student.className} · Tercatat pukul ${res.time} (${res.statusLabel}).`,
             time: res.time,
@@ -170,6 +250,7 @@ export function ScannerView({
           if (soundEnabled) playScanBeep('warning');
           setLastOutcome({
             kind: 'warning',
+            badge: 'SISWA',
             title: `${student.name} sudah absen pulang`,
             subtitle: `Kelas ${student.className} · Tercatat pulang pukul ${res.time}.`,
             time: res.time,
@@ -198,7 +279,16 @@ export function ScannerView({
         setProcessing(false);
       }
     },
-    [findStudentByCode, madrasah.name, onRecordScan, scanMode, soundEnabled]
+    [
+      findStudentByCode,
+      findTeacherByCode,
+      madrasah.name,
+      onRecordScan,
+      onRecordTeacherScan,
+      scanMode,
+      soundEnabled,
+      todayDate,
+    ]
   );
 
   const decodedCallbackRef = useRef(handleDecodedValue);
@@ -319,24 +409,75 @@ export function ScannerView({
     setManualInput('');
   };
 
-  const matchingManualStudents = useMemo(() => {
+  const matchingManualTargets = useMemo(() => {
     const q = manualInput.trim().toLowerCase();
     if (q.length < 2) return [];
-    return activeStudents
+    const matchedTeachers = activeTeachers
+      .filter(
+        (t) =>
+          t.name.toLowerCase().includes(q) ||
+          (t.nip || '').toLowerCase().includes(q) ||
+          t.qrCode.toLowerCase().includes(q)
+      )
+      .slice(0, 3)
+      .map((t) => ({
+        key: `t-${t.id}`,
+        kind: 'guru' as const,
+        name: t.name,
+        meta: `${t.subject || 'Guru'}${t.nip ? ` · ${t.nip}` : ''}`,
+        qrCode: t.qrCode,
+      }));
+    const matchedStudents = activeStudents
       .filter(
         (s) =>
           s.name.toLowerCase().includes(q) ||
           s.nisn.toLowerCase().includes(q) ||
           s.qrCode.toLowerCase().includes(q)
       )
-      .slice(0, 5);
-  }, [activeStudents, manualInput]);
+      .slice(0, 4)
+      .map((s) => ({
+        key: `s-${s.id}`,
+        kind: 'siswa' as const,
+        name: s.name,
+        meta: `${s.className} · ${s.nisn}`,
+        qrCode: s.qrCode,
+      }));
+    return [...matchedTeachers, ...matchedStudents].slice(0, 6);
+  }, [activeStudents, activeTeachers, manualInput]);
 
-  const recentToday = useMemo(() => {
-    return [...todayRecords]
-      .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0))
-      .slice(0, 12);
-  }, [todayRecords]);
+  const recentFeed = useMemo(() => {
+    const studentItems = todayRecords.map((r) => ({
+      key: `s-${r.id}`,
+      kind: 'siswa' as const,
+      name: r.studentName,
+      subtitle: `${r.className} · ${r.method === 'qr' ? 'Scan QR' : 'Manual'}${r.checkOutTime ? ` · Pulang ${r.checkOutTime}` : ''}`,
+      status: r.status,
+      checkInTime: r.checkInTime,
+      checkOutTime: r.checkOutTime,
+      sortAt: r.updatedAt?.toMillis?.() ?? 0,
+      studentId: r.studentId,
+      className: r.className,
+    }));
+    const teacherItems = todayTeacherRecords.map((r) => ({
+      key: `t-${r.id}`,
+      kind: 'guru' as const,
+      name: r.teacherName,
+      subtitle: `Guru · ${r.subject || 'Pengajar'} · ${r.method === 'qr' ? 'Scan QR' : 'Manual'}${r.checkOutTime ? ` · Pulang ${r.checkOutTime}` : ''}`,
+      status: r.status,
+      checkInTime: r.checkInTime,
+      checkOutTime: r.checkOutTime,
+      sortAt: r.updatedAt?.toMillis?.() ?? 0,
+      studentId: '',
+      className: '',
+    }));
+    const combined =
+      recentTab === 'siswa'
+        ? studentItems
+        : recentTab === 'guru'
+        ? teacherItems
+        : [...studentItems, ...teacherItems];
+    return combined.sort((a, b) => b.sortAt - a.sortAt).slice(0, 14);
+  }, [todayRecords, todayTeacherRecords, recentTab]);
 
   return (
     <div className="space-y-6">
@@ -397,7 +538,7 @@ export function ScannerView({
                 Kamera Pemindai ({scanMode === 'masuk' ? 'Mode Masuk' : 'Mode Pulang'})
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
-                Arahkan kode QR pada kartu siswa ke dalam kotak bidik.
+                Arahkan kartu QR siswa maupun guru ke dalam kotak bidik — otomatis terdeteksi.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -502,7 +643,20 @@ export function ScannerView({
                 )}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-baseline justify-between gap-2">
-                    <p className="text-sm font-semibold truncate">{lastOutcome.title}</p>
+                    <div className="flex items-center gap-2 min-w-0">
+                      {lastOutcome.badge && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold tracking-wide shrink-0 ${
+                            lastOutcome.badge === 'GURU'
+                              ? 'bg-slate-900 text-emerald-200'
+                              : 'bg-emerald-700/15 text-emerald-900'
+                          }`}
+                        >
+                          {lastOutcome.badge}
+                        </span>
+                      )}
+                      <p className="text-sm font-semibold truncate">{lastOutcome.title}</p>
+                    </div>
                     <span className="text-xs font-mono tabular-nums shrink-0">{lastOutcome.time}</span>
                   </div>
                   <p className="text-xs opacity-85 mt-0.5">{lastOutcome.subtitle}</p>
@@ -527,10 +681,10 @@ export function ScannerView({
         <div className="lg:col-span-5 space-y-6">
           <section className="bg-white border border-slate-200 rounded-xl p-5">
             <h3 className="text-sm font-semibold text-slate-900">
-              Input Manual / Cari Siswa
+              Input Manual / Cari Siswa &amp; Guru
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Ketik nama, NISN, atau tempel kode QR jika kartu rusak.
+              Ketik nama, NISN/NIP, atau kode QR jika kartu tidak terbaca.
             </p>
 
             <form onSubmit={(e) => void handleManualSubmit(e)} className="mt-4 flex gap-2">
@@ -540,7 +694,7 @@ export function ScannerView({
                   type="text"
                   value={manualInput}
                   onChange={(e) => setManualInput(e.target.value)}
-                  placeholder="NISN, nama, atau kode QR..."
+                  placeholder="Nama, NISN, NIP, atau kode QR..."
                   className="w-full min-h-[44px] rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                 />
               </div>
@@ -553,23 +707,34 @@ export function ScannerView({
               </button>
             </form>
 
-            {matchingManualStudents.length > 0 && (
+            {matchingManualTargets.length > 0 && (
               <div className="mt-3 divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
-                {matchingManualStudents.map((s) => (
+                {matchingManualTargets.map((item) => (
                   <button
-                    key={s.id}
+                    key={item.key}
                     type="button"
                     disabled={processing}
                     onClick={() => {
-                      void handleDecodedValue(s.qrCode);
+                      void handleDecodedValue(item.qrCode);
                       setManualInput('');
                     }}
                     className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-emerald-50 transition-colors cursor-pointer"
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-slate-900 truncate">{s.name}</p>
-                      <p className="text-xs text-slate-500 font-mono truncate">
-                        {s.className} · {s.nisn}
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 ${
+                            item.kind === 'guru'
+                              ? 'bg-slate-900 text-emerald-200'
+                              : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          }`}
+                        >
+                          {item.kind}
+                        </span>
+                        <p className="text-sm font-medium text-slate-900 truncate">{item.name}</p>
+                      </div>
+                      <p className="text-xs text-slate-500 font-mono truncate mt-0.5">
+                        {item.meta}
                       </p>
                     </div>
                     <span className="text-xs font-semibold text-emerald-700 whitespace-nowrap shrink-0">
@@ -582,41 +747,66 @@ export function ScannerView({
           </section>
 
           <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">
-                Scan Terbaru Hari Ini
-              </h3>
-              <span className="text-xs font-mono tabular-nums text-slate-500">
-                {todayRecords.length} tercatat
-              </span>
+            <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Scan Terbaru Hari Ini
+                </h3>
+                <p className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
+                  {todayRecords.length} siswa · {todayTeacherRecords.length} guru
+                </p>
+              </div>
+              <div className="inline-flex p-0.5 bg-slate-100 rounded-lg text-[11px] font-medium">
+                {(['all', 'siswa', 'guru'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setRecentTab(tab)}
+                    className={`px-2.5 py-1 rounded-md capitalize transition-colors cursor-pointer ${
+                      recentTab === tab ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                    }`}
+                  >
+                    {tab === 'all' ? 'Semua' : tab === 'siswa' ? 'Siswa' : 'Guru'}
+                  </button>
+                ))}
+              </div>
             </div>
-            {recentToday.length === 0 ? (
+            {recentFeed.length === 0 ? (
               <div className="px-5 py-8 text-center text-xs text-slate-500">
-                Belum ada siswa yang tercatat hari ini.
+                Belum ada scan {recentTab === 'guru' ? 'guru' : recentTab === 'siswa' ? 'siswa' : ''} tercatat hari ini.
               </div>
             ) : (
               <div className="divide-y divide-slate-100 max-h-[380px] overflow-y-auto">
-                {recentToday.map((rec) => {
+                {recentFeed.map((rec) => {
                   const meta = STATUS_META[rec.status];
-                  const student = students.find((s) => s.id === rec.studentId);
                   const isPulangView = scanMode === 'pulang' && Boolean(rec.checkOutTime);
-                  const waUrl = buildParentAttendanceWaUrl({
-                    phone: student?.parentPhone,
-                    madrasahName: madrasah.name,
-                    studentName: rec.studentName,
-                    className: rec.className,
-                    date: todayDate,
-                    eventType: isPulangView ? 'pulang' : 'masuk',
-                    statusLabel: isPulangView ? 'Pulang' : `${meta.label} (Masuk)`,
-                    time: isPulangView ? rec.checkOutTime : rec.checkInTime || undefined,
-                  });
+                  const student = rec.kind === 'siswa' ? students.find((s) => s.id === rec.studentId) : undefined;
+                  const waUrl =
+                    rec.kind === 'siswa'
+                      ? buildParentAttendanceWaUrl({
+                          phone: student?.parentPhone,
+                          madrasahName: madrasah.name,
+                          studentName: rec.name,
+                          className: rec.className,
+                          date: todayDate,
+                          eventType: isPulangView ? 'pulang' : 'masuk',
+                          statusLabel: isPulangView ? 'Pulang' : `${meta.label} (Masuk)`,
+                          time: isPulangView ? rec.checkOutTime : rec.checkInTime || undefined,
+                        })
+                      : null;
                   return (
-                    <div key={rec.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                    <div key={rec.key} className="px-5 py-3 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-sm font-medium text-slate-900 truncate">{rec.studentName}</p>
-                        <p className="text-xs text-slate-500 truncate tabular-nums">
-                          {rec.className} · {rec.method === 'qr' ? 'Scan QR' : 'Manual'}
-                          {rec.checkOutTime ? ` · Pulang ${rec.checkOutTime}` : ''}
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {rec.kind === 'guru' && (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-900 text-emerald-200 shrink-0">
+                              GURU
+                            </span>
+                          )}
+                          <p className="text-sm font-medium text-slate-900 truncate">{rec.name}</p>
+                        </div>
+                        <p className="text-xs text-slate-500 truncate tabular-nums mt-0.5">
+                          {rec.subtitle}
                         </p>
                       </div>
                       <div className="flex items-center gap-2.5 shrink-0">
@@ -626,7 +816,7 @@ export function ScannerView({
                             target="_blank"
                             rel="noopener noreferrer"
                             title="Kirim notifikasi ke WhatsApp orang tua"
-                            aria-label={`Kirim WA ke orang tua ${rec.studentName}`}
+                            aria-label={`Kirim WA ke orang tua ${rec.name}`}
                             className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
                           >
                             <MessageCircle className="h-3.5 w-3.5" />

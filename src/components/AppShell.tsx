@@ -8,6 +8,7 @@ import {
   Settings,
   LogOut,
   MessageCircle,
+  Briefcase,
 } from 'lucide-react';
 import {
   ADMIN_DISPLAY_NAME,
@@ -32,6 +33,7 @@ const NAV_ITEMS: { id: AppView; label: string; shortLabel: string; icon: React.C
   { id: 'dashboard', label: 'Ringkasan', shortLabel: 'Beranda', icon: LayoutDashboard, mobileVisible: true },
   { id: 'scanner', label: 'Scan QR', shortLabel: 'Scan QR', icon: QrCode, mobileVisible: true },
   { id: 'students', label: 'Siswa & Kartu', shortLabel: 'Siswa', icon: Users, mobileVisible: true },
+  { id: 'teachers', label: 'Guru & QR', shortLabel: 'Guru', icon: Briefcase, mobileVisible: true },
   { id: 'reports', label: 'Laporan', shortLabel: 'Laporan', icon: FileBarChart2, mobileVisible: true },
   { id: 'backup', label: 'Backup Data', shortLabel: 'Backup', icon: DatabaseBackup, mobileVisible: false },
   { id: 'settings', label: 'Pengaturan', shortLabel: 'Setelan', icon: Settings, mobileVisible: true },
@@ -41,6 +43,7 @@ const VIEW_TITLES: Record<AppView, string> = {
   dashboard: 'Ringkasan Kehadiran',
   scanner: 'Pemindai QR Code',
   students: 'Siswa & Kartu QR',
+  teachers: 'Guru & Kartu QR',
   reports: 'Laporan Kehadiran',
   backup: 'Backup Data',
   settings: 'Pengaturan Sekolah',
@@ -201,7 +204,7 @@ export function AppShell({
         aria-label="Navigasi seluler"
         className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
       >
-        <div className="grid grid-cols-5 h-16 items-center">
+        <div className="grid grid-cols-6 h-16 items-center">
           {NAV_ITEMS.filter((i) => i.mobileVisible).map((item) => {
             const Icon = item.icon;
             const isActive = activeView === item.id;

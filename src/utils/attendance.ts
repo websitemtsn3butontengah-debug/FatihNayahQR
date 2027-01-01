@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
-import type { AttendanceRecord, AttendanceStatus } from '../types';
+import type { AttendanceRecord, AttendanceStatus, TeacherAttendanceRecord } from '../types';
 
 export function getTodayDateString(): string {
   const now = new Date();
@@ -179,6 +179,59 @@ export function exportAttendanceCSV(
   ]);
 
   // UTF-8 BOM ensures Excel opens Indonesian characters and headers cleanly
+  const csvContent =
+    '\uFEFF' +
+    [headers, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\n');
+
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export function exportTeacherAttendanceCSV(
+  records: TeacherAttendanceRecord[],
+  filename: string
+): void {
+  const escapeCsv = (val: string | number) => {
+    const str = String(val ?? '');
+    if (/[",\n;]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const headers = [
+    'Tanggal',
+    'NIP / ID',
+    'Nama Guru',
+    'Mapel / Jabatan',
+    'Status',
+    'Jam Masuk',
+    'Jam Pulang',
+    'Metode',
+    'Dicatat Oleh',
+    'Catatan',
+  ];
+
+  const rows = records.map((r) => [
+    r.date,
+    r.nip || '-',
+    r.teacherName,
+    r.subject || '-',
+    STATUS_META[r.status].label,
+    r.checkInTime || '-',
+    r.checkOutTime || '-',
+    r.method === 'qr' ? 'Scan QR' : 'Manual',
+    r.recordedByName,
+    r.note || '',
+  ]);
+
   const csvContent =
     '\uFEFF' +
     [headers, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\n');

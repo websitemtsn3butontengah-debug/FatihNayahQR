@@ -6,10 +6,11 @@ export type MemberStatus = 'active' | 'pending' | 'revoked';
 export type SemesterType = 'Ganjil' | 'Genap';
 export type Gender = 'L' | 'P';
 export type StudentStatus = 'aktif' | 'lulus' | 'pindah';
+export type TeacherStatus = 'aktif' | 'cuti' | 'nonaktif';
 export type AttendanceStatus = 'hadir' | 'terlambat' | 'izin' | 'sakit' | 'alfa';
 export type AttendanceMethod = 'qr' | 'manual';
 
-export type AppView = 'dashboard' | 'scanner' | 'students' | 'reports' | 'backup' | 'settings';
+export type AppView = 'dashboard' | 'scanner' | 'students' | 'teachers' | 'reports' | 'backup' | 'settings';
 
 export interface UserProfile {
   uid: string;
@@ -99,6 +100,38 @@ export interface AttendanceRecord {
   updatedAt?: Timestamp | null;
 }
 
+export interface Teacher {
+  id: string;
+  nip?: string;
+  name: string;
+  gender: Gender;
+  subject?: string;
+  phone?: string;
+  qrCode: string;
+  status: TeacherStatus;
+  createdBy: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface TeacherAttendanceRecord {
+  id: string;
+  teacherId: string;
+  nip: string;
+  teacherName: string;
+  subject: string;
+  date: string;
+  status: AttendanceStatus;
+  checkInTime: string;
+  checkOutTime: string;
+  method: AttendanceMethod;
+  note: string;
+  recordedBy: string;
+  recordedByName: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
 // Validation constants synchronized verbatim with firebase-blueprint.json & firestore.rules
 export const FIELD_LIMITS = {
   idPattern: /^[a-zA-Z0-9_-]+$/,
@@ -120,6 +153,9 @@ export const FIELD_LIMITS = {
   maxNote: 240,
   maxJoinCode: 20,
   maxNip: 40,
+  maxTeacherNip: 32,
+  teacherNipPattern: /^(|[a-zA-Z0-9_\-\s]{1,32})$/,
+  maxSubject: 60,
   maxLogoUrl: 150000,
   maxStudentPhotoUrl: 35000,
   maxParentPhone: 20,
@@ -145,6 +181,12 @@ export function buildStudentQrCode(madrasahId: string, nisn: string): string {
   const cleanMadrasah = madrasahId.slice(0, 24).toUpperCase().replace(/[^A-Z0-9-]/g, '');
   const cleanNisn = nisn.slice(0, 24).replace(/[^a-zA-Z0-9_-]/g, '');
   return `HM:${cleanMadrasah}:${cleanNisn}`.slice(0, FIELD_LIMITS.maxQrCode);
+}
+
+export function buildTeacherQrCode(madrasahId: string, code: string): string {
+  const cleanMadrasah = madrasahId.slice(0, 24).toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  const cleanCode = code.slice(0, 32).toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  return `HMG:${cleanMadrasah}:${cleanCode || Date.now().toString(36).toUpperCase()}`.slice(0, FIELD_LIMITS.maxQrCode);
 }
 
 export function generateJoinCode(madrasahId: string): string {

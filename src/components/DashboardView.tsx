@@ -9,7 +9,7 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
-import { QrCode, Users, FileBarChart2, ArrowRight, RefreshCw } from 'lucide-react';
+import { QrCode, Users, FileBarChart2, ArrowRight, RefreshCw, Briefcase } from 'lucide-react';
 import type {
   AppView,
   AttendanceRecord,
@@ -33,6 +33,8 @@ interface DashboardViewProps {
   weeklyRefreshing?: boolean;
   onRefreshWeekly?: () => Promise<void>;
   todayDate: string;
+  teacherCount?: number;
+  teacherPresentCount?: number;
   isAdmin: boolean;
   pendingAccessCount?: number;
   onNavigate: (view: AppView) => void;
@@ -50,6 +52,8 @@ export function DashboardView({
   weeklyRefreshing = false,
   onRefreshWeekly,
   todayDate,
+  teacherCount = 0,
+  teacherPresentCount = 0,
   isAdmin,
   pendingAccessCount = 0,
   onNavigate,
@@ -510,7 +514,7 @@ export function DashboardView({
       </div>
 
       {/* Quick Action Row */}
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <button
           type="button"
           onClick={() => onNavigate('scanner')}
@@ -519,7 +523,7 @@ export function DashboardView({
           <QrCode className="h-5 w-5 text-emerald-700" />
           <p className="mt-3 text-sm font-semibold text-slate-900">Scan QR Masuk &amp; Pulang</p>
           <p className="mt-1 text-xs text-slate-500">
-            Pindai kartu siswa lewat kamera ponsel atau webcam.
+            Pindai kartu QR siswa &amp; guru lewat kamera ponsel atau webcam.
           </p>
         </button>
 
@@ -532,6 +536,20 @@ export function DashboardView({
           <p className="mt-3 text-sm font-semibold text-slate-900">Cetak Kartu QR Siswa</p>
           <p className="mt-1 text-xs text-slate-500">
             Kelola data rombel dan unduh kartu QR siap cetak.
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('teachers')}
+          className="text-left bg-white border border-slate-200 rounded-xl p-4 sm:p-5 hover:border-emerald-300 transition-colors cursor-pointer"
+        >
+          <Briefcase className="h-5 w-5 text-emerald-700" />
+          <p className="mt-3 text-sm font-semibold text-slate-900">Absen QR Guru</p>
+          <p className="mt-1 text-xs text-slate-500 tabular-nums">
+            {teacherCount > 0
+              ? `Hadir hari ini: ${teacherPresentCount} dari ${teacherCount} guru aktif.`
+              : 'Kelola data guru dan cetak kartu QR absensi guru.'}
           </p>
         </button>
 

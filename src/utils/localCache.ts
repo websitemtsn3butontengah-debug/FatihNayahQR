@@ -1,4 +1,4 @@
-import type { ClassRoom, Student } from '../types';
+import type { ClassRoom, Student, Teacher } from '../types';
 
 const DB_NAME = 'fatihnayahqr_cache_v1';
 const DB_VERSION = 1;
@@ -10,6 +10,7 @@ export interface CatalogCachePayload {
   savedAt: number;
   classes: ClassRoom[];
   students: Student[];
+  teachers?: Teacher[];
 }
 
 function isIndexedDbSupported(): boolean {
@@ -62,6 +63,20 @@ function stripStudentForCache(student: Student): Student {
   };
 }
 
+function stripTeacherForCache(teacher: Teacher): Teacher {
+  return {
+    id: teacher.id,
+    ...(teacher.nip ? { nip: teacher.nip } : {}),
+    name: teacher.name,
+    gender: teacher.gender,
+    ...(teacher.subject ? { subject: teacher.subject } : {}),
+    ...(teacher.phone ? { phone: teacher.phone } : {}),
+    qrCode: teacher.qrCode,
+    status: teacher.status,
+    createdBy: teacher.createdBy,
+  };
+}
+
 export async function readCatalogCache(
   madrasahId: string
 ): Promise<CatalogCachePayload | null> {
@@ -79,6 +94,7 @@ export async function readCatalogCache(
           value.madrasahId === madrasahId &&
           Array.isArray(value.classes) &&
           Array.isArray(value.students) &&
+          Array.isArray(value.teachers) &&
           typeof value.versionMillis === 'number'
         ) {
           resolve(value);
@@ -99,7 +115,8 @@ export async function writeCatalogCache(
   madrasahId: string,
   versionMillis: number,
   classes: ClassRoom[],
-  students: Student[]
+  students: Student[],
+  teachers: Teacher[] = []
 ): Promise<void> {
   const database = await openCacheDb();
   if (!database) return;
@@ -111,6 +128,7 @@ export async function writeCatalogCache(
         savedAt: Date.now(),
         classes: classes.map(stripClassForCache),
         students: students.map(stripStudentForCache),
+        teachers: teachers.map(stripTeacherForCache),
       };
       const tx = database.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
