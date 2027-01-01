@@ -12,6 +12,7 @@ import {
   Briefcase,
   RefreshCw,
   PencilLine,
+  Upload,
 } from 'lucide-react';
 import type {
   AttendanceStatus,
@@ -28,6 +29,8 @@ import {
   STATUS_META,
 } from '../utils/attendance';
 import { isValidParentPhone, normalizeParentPhoneInput } from '../utils/whatsapp';
+import type { ParsedTeacherImportRow } from '../utils/teacherImport';
+import { ImportTeachersModal } from './ImportTeachersModal';
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -56,6 +59,7 @@ interface TeachersViewProps {
     status: TeacherStatus;
   }) => Promise<void>;
   onDeleteTeacher: (teacher: Teacher) => Promise<void>;
+  onBulkImport: (rows: ParsedTeacherImportRow[], updateExisting: boolean) => Promise<void>;
   onManualAttendance: (payload: {
     teacher: Teacher;
     date: string;
@@ -261,10 +265,12 @@ export function TeachersView({
   catalogRefreshing = false,
   onRefreshRecords,
   recordsRefreshing = false,
+  onBulkImport,
 }: TeachersViewProps) {
   const [subTab, setSubTab] = useState<'list' | 'cards' | 'report'>('list');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'belum' | AttendanceStatus>('all');
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   // Add/Edit Teacher Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -509,14 +515,24 @@ export function TeachersView({
             </button>
           )}
           {isAdmin && subTab === 'list' && (
-            <button
-              type="button"
-              onClick={openAddTeacher}
-              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-emerald-800 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="h-4 w-4" />
-              Tambah Guru
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(true)}
+                className="min-h-[42px] inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Upload className="h-4 w-4 text-emerald-700" />
+                Impor Template
+              </button>
+              <button
+                type="button"
+                onClick={openAddTeacher}
+                className="min-h-[42px] inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-emerald-800 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="h-4 w-4" />
+                Tambah Guru
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -596,6 +612,14 @@ export function TeachersView({
               </p>
               {isAdmin && teachers.length === 0 && (
                 <div className="mt-6 flex flex-wrap justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setImportModalOpen(true)}
+                    className="min-h-[42px] inline-flex items-center gap-1.5 rounded-lg border border-emerald-700 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                  >
+                    <Upload className="h-4 w-4" />
+                    Impor Template
+                  </button>
                   <button
                     type="button"
                     onClick={openAddTeacher}
@@ -1044,6 +1068,13 @@ export function TeachersView({
           </div>
         </div>
       )}
+
+      {/* Bulk Import Teachers Modal */}
+      <ImportTeachersModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        onImport={onBulkImport}
+      />
     </div>
   );
 }

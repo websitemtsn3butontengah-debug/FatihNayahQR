@@ -70,6 +70,7 @@ import {
   extractGradeFromClassName,
   type ParsedImportRow,
 } from './utils/studentImport';
+import type { ParsedTeacherImportRow } from './utils/teacherImport';
 import { readCatalogCache, writeCatalogCache } from './utils/localCache';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginView } from './components/LoginView';
@@ -1776,6 +1777,110 @@ function FatihNayahQRApp() {
     }
   };
 
+  // Bulk import teachers from Excel/CSV template
+  const handleBulkImportTeachers = async (
+    rows: ParsedTeacherImportRow[],
+    updateExisting: boolean
+  ) => {
+    if (!madrasah || !user || !isAdmin || rows.length === 0) return;
+
+    const existingByNip = new Map<string, Teacher>();
+    const existingById = new Map<string, Teacher>();
+    const existingByName = new Map<string, Teacher>();
+    for (const t of teachersRef.current) {
+      if (t.nip && t.nip.trim()) {
+        existingByNip.set(t.nip.replace(/\s+/g, '').toLowerCase(), t);
+      }
+      existingById.set(t.id, t);
+      existingByName.set(t.name.trim().toLowerCase(), t);
+    }
+
+    const CHUNK_SIZE = 200;
+    let addedCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+
+    try {
+      for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+        const chunk = rows.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        const now = serverTimestamp();
+        let opsInBatch = 0;
+
+        for (const row of chunk) {
+          const safeNip = clipString(row.nip.trim(), FIELD_LIMITS.maxTeacherNip);
+          const safeName = clipString(row.name.trim(), FIELD_LIMITS.maxDisplayName);
+          const safeSubject = clipString(row.subject.trim(), FIELD_LIMITS.maxSubject);
+          const safePhone = row.phone.trim().slice(0, FIELD_LIMITS.maxParentPhone);
+          const nipKey = safeNip.replace(/\s+/g, '').toLowerCase();
+          const deterministicId = `g-${sanitizeSlugId(safeNip || safeName, 'gru')}`.slice(
+            0,
+            FIELD_LIMITS.maxId
+          );
+
+          const matchedExisting = safeNip
+            ? existingByNip.get(nipKey) || existingById.get(deterministicId)
+            : existingById.get(deterministicId) || existingByName.get(safeName.toLowerCase());
+
+          if (matchedExisting) {
+            if (!updateExisting) {
+              skippedCount += 1;
+              continue;
+            }
+            const qrCode = buildTeacherQrCode(madrasah.id, safeNip || matchedExisting.id);
+            batch.update(doc(db, 'madrasahs', madrasah.id, 'teachers', matchedExisting.id), {
+              nip: safeNip,
+              name: safeName,
+              gender: row.gender,
+              subject: safeSubject,
+              phone: safePhone,
+              qrCode,
+              status: row.status,
+              updatedAt: now,
+            });
+            updatedCount += 1;
+            opsInBatch += 1;
+          } else {
+            const qrCode = buildTeacherQrCode(madrasah.id, safeNip || deterministicId);
+            batch.set(doc(db, 'madrasahs', madrasah.id, 'teachers', deterministicId), {
+              nip: safeNip,
+              name: safeName,
+              gender: row.gender,
+              subject: safeSubject,
+              phone: safePhone,
+              qrCode,
+              status: row.status,
+              createdBy: user.uid,
+              createdAt: now,
+              updatedAt: now,
+            });
+            addedCount += 1;
+            opsInBatch += 1;
+          }
+        }
+
+        if (opsInBatch > 0) {
+          await batch.commit();
+        }
+      }
+
+      await touchMadrasahCatalog();
+      await refreshCatalog(true);
+      const parts: string[] = [];
+      if (addedCount > 0) parts.push(`${addedCount} guru baru`);
+      if (updatedCount > 0) parts.push(`${updatedCount} diperbarui`);
+      if (skippedCount > 0) parts.push(`${skippedCount} dilewati`);
+      showToast(
+        'success',
+        parts.length > 0 ? `Impor selesai: ${parts.join(', ')}.` : 'Tidak ada data guru yang berubah.'
+      );
+    } catch (err) {
+      const msg = formatReadableFirestoreError(err);
+      showToast('error', msg);
+      throw new Error(msg);
+    }
+  };
+
   // Bulk import students from Excel/CSV template (auto-creates missing classes first)
   const handleBulkImportStudents = async (
     rows: ParsedImportRow[],
@@ -2139,6 +2244,7 @@ function FatihNayahQRApp() {
             isAdmin={isAdmin}
             onSaveTeacher={handleSaveTeacher}
             onDeleteTeacher={handleDeleteTeacher}
+            onBulkImport={handleBulkImportTeachers}
             onManualAttendance={handleManualTeacherAttendance}
             onSeedTeachers={handleSeedTeachers}
             seeding={seeding}
