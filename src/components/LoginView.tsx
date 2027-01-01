@@ -47,7 +47,7 @@ export function LoginView({ onSignIn, loading, error }: LoginViewProps) {
             className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 leading-[1.15]"
             style={{ textWrap: 'balance' }}
           >
-            Absensi digital siswa dengan scan QR code dan laporan real-time.
+            Absensi digital siswa &amp; guru dengan scan QR code dan laporan real-time.
           </h1>
           <p className="mt-4 text-[15px] text-slate-600 leading-relaxed">
             Catat kehadiran masuk dan pulang secara cepat dari kamera ponsel maupun komputer, lalu pantau rekap harian sekolah secara langsung tanpa buku kertas.
@@ -59,7 +59,7 @@ export function LoginView({ onSignIn, loading, error }: LoginViewProps) {
               <div>
                 <p className="text-sm font-semibold text-slate-900">Kartu &amp; Pemindai QR Terpadu</p>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Cetak kartu siswa dengan kode QR unik dan pindai langsung dari kamera.
+                  Cetak kartu siswa dan guru dengan kode QR unik, lalu pindai langsung dari kamera.
                 </p>
               </div>
             </div>
@@ -68,7 +68,7 @@ export function LoginView({ onSignIn, loading, error }: LoginViewProps) {
               <div>
                 <p className="text-sm font-semibold text-slate-900">Laporan Real-Time &amp; Ekspor CSV</p>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Rekap otomatis hadir, terlambat, izin, sakit, dan alfa per kelas atau tanggal.
+                  Rekap otomatis hadir, terlambat, izin, sakit, dan alfa untuk siswa maupun guru.
                 </p>
               </div>
             </div>
@@ -108,7 +108,7 @@ export function LoginView({ onSignIn, loading, error }: LoginViewProps) {
 
         <footer className="text-xs text-slate-500 space-y-1.5 border-t border-slate-100 pt-4">
           <p className="font-medium text-slate-600">
-            FatihNayahQR · Sistem Kehadiran Digital Siswa
+            FatihNayahQR · Sistem Kehadiran Digital Siswa &amp; Guru
           </p>
           <p className="leading-relaxed">
             Pengaktifan akun hubungi Admin Utama:{' '}
