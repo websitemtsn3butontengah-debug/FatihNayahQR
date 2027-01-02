@@ -37,6 +37,7 @@ import type {
   AppView,
   AttendanceRecord,
   AttendanceStatus,
+  ClassAttendanceSheet,
   ClassRoom,
   Gender,
   Madrasah,
@@ -47,6 +48,7 @@ import type {
   Teacher,
   TeacherAttendanceRecord,
   TeacherStatus,
+  TeachingJournal,
   UserProfile,
   UserRole,
 } from './types';
@@ -80,6 +82,7 @@ import { DashboardView } from './components/DashboardView';
 import { ScannerView, type ScanMode } from './components/ScannerView';
 import { StudentsView } from './components/StudentsView';
 import { TeachersView } from './components/TeachersView';
+import { JournalView, type SaveJournalPayload } from './components/JournalView';
 import { ReportsView } from './components/ReportsView';
 import { BackupView } from './components/BackupView';
 import { SettingsView } from './components/SettingsView';
@@ -122,6 +125,11 @@ function FatihNayahQRApp() {
   const [catalogRefreshing, setCatalogRefreshing] = useState(false);
   const [reportsRefreshing, setReportsRefreshing] = useState(false);
   const [teacherRecordsRefreshing, setTeacherRecordsRefreshing] = useState(false);
+  const [journals, setJournals] = useState<TeachingJournal[]>([]);
+  const [journalsRefreshing, setJournalsRefreshing] = useState(false);
+  const [selectedJournalDate, setSelectedJournalDate] = useState<string>(getTodayDateString);
+  const [classSheets, setClassSheets] = useState<ClassAttendanceSheet[]>([]);
+  const [classSheetsRefreshing, setClassSheetsRefreshing] = useState(false);
   const [weeklyPastRecords, setWeeklyPastRecords] = useState<AttendanceRecord[]>([]);
   const [weeklyRefreshing, setWeeklyRefreshing] = useState(false);
   const [pendingCountOverride, setPendingCountOverride] = useState(0);
@@ -129,6 +137,8 @@ function FatihNayahQRApp() {
 
   const reportCacheRef = React.useRef<Map<string, AttendanceRecord[]>>(new Map());
   const teacherReportCacheRef = React.useRef<Map<string, TeacherAttendanceRecord[]>>(new Map());
+  const classSheetsCacheRef = React.useRef<Map<string, ClassAttendanceSheet[]>>(new Map());
+  const journalsLoadedForRef = React.useRef<string | null>(null);
   const catalogVersionLoadedRef = React.useRef<string | null>(null);
   const pendingLocalMutationAtRef = React.useRef<number>(0);
   const classesRef = React.useRef<ClassRoom[]>([]);
@@ -187,10 +197,14 @@ function FatihNayahQRApp() {
         setTodayTeacherRecords([]);
         setReportRecords([]);
         setTeacherReportRecords([]);
+        setJournals([]);
+        setClassSheets([]);
         setWeeklyPastRecords([]);
         setPendingCountOverride(0);
         reportCacheRef.current.clear();
         teacherReportCacheRef.current.clear();
+        classSheetsCacheRef.current.clear();
+        journalsLoadedForRef.current = null;
         catalogVersionLoadedRef.current = null;
         pendingLocalMutationAtRef.current = 0;
       } else {
@@ -764,6 +778,79 @@ function FatihNayahQRApp() {
     () => (selectedTeacherReportDate === todayDate ? todayTeacherRecords : teacherReportRecords),
     [selectedTeacherReportDate, todayDate, todayTeacherRecords, teacherReportRecords]
   );
+
+  // Teaching Journals one-time cached fetch (bounded)
+  const refreshJournals = useCallback(
+    async (force = false) => {
+      if (!authReady || !uid || !activeMadrasahId || !isActiveMember) return;
+      if (!force && journalsLoadedForRef.current === activeMadrasahId) return;
+      const path = `madrasahs/${activeMadrasahId}/teachingJournals`;
+      setJournalsRefreshing(true);
+      try {
+        const snap = await getDocs(query(collection(db, path), limit(150)));
+        const list = snap.docs
+          .map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<TeachingJournal, 'id'>),
+          }))
+          .sort((a, b) => {
+            if (a.date !== b.date) return b.date.localeCompare(a.date);
+            return b.lessonHours.localeCompare(a.lessonHours);
+          });
+        setJournals(list);
+        journalsLoadedForRef.current = activeMadrasahId;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      } finally {
+        setJournalsRefreshing(false);
+      }
+    },
+    [authReady, uid, activeMadrasahId, isActiveMember]
+  );
+
+  const refreshClassSheets = useCallback(
+    async (force = false) => {
+      if (!authReady || !uid || !activeMadrasahId || !isActiveMember) return;
+      const cacheKey = `${activeMadrasahId}:${selectedJournalDate}`;
+      if (!force) {
+        const cached = classSheetsCacheRef.current.get(cacheKey);
+        if (cached) {
+          setClassSheets(cached);
+          return;
+        }
+      }
+      const path = `madrasahs/${activeMadrasahId}/classAttendance`;
+      setClassSheetsRefreshing(true);
+      try {
+        const snap = await getDocs(
+          query(collection(db, path), where('date', '==', selectedJournalDate), limit(100))
+        );
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ClassAttendanceSheet, 'id'>),
+        }));
+        if (classSheetsCacheRef.current.size >= 24) {
+          const oldestKey = classSheetsCacheRef.current.keys().next().value;
+          if (oldestKey) classSheetsCacheRef.current.delete(oldestKey);
+        }
+        classSheetsCacheRef.current.set(cacheKey, list);
+        setClassSheets(list);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      } finally {
+        setClassSheetsRefreshing(false);
+      }
+    },
+    [authReady, uid, activeMadrasahId, isActiveMember, selectedJournalDate]
+  );
+
+  useEffect(() => {
+    if (!authReady || !uid || !activeMadrasahId || !isActiveMember || activeView !== 'journal') {
+      return;
+    }
+    void refreshJournals(false);
+    void refreshClassSheets(false);
+  }, [authReady, uid, activeMadrasahId, isActiveMember, activeView, refreshJournals, refreshClassSheets]);
 
   // Members listener (strictly super admin only: mtsn3butontengahmawasangka@gmail.com)
   useEffect(() => {
@@ -1571,6 +1658,224 @@ function FatihNayahQRApp() {
     }
   };
 
+  // Standalone class attendance upsert (completely separated from QR attendance collection!)
+  const upsertClassAttendanceSheet = async (
+    date: string,
+    cls: ClassRoom,
+    attendanceMap: Record<string, AttendanceStatus>,
+    sourceLabel: string
+  ): Promise<number> => {
+    if (!madrasah || !user || !effectiveMembership) return 0;
+    const actorName = clipString(effectiveMembership.displayName, FIELD_LIMITS.maxDisplayName);
+    const safeSource = clipString(sourceLabel, FIELD_LIMITS.maxSourceLabel);
+    const sheetId = `${date}_${cls.id}`;
+    const sheetRef = doc(db, 'madrasahs', madrasah.id, 'classAttendance', sheetId);
+
+    const statusValues = Object.values(attendanceMap);
+    const hadirCount = statusValues.filter((s) => s === 'hadir').length;
+    const terlambatCount = statusValues.filter((s) => s === 'terlambat').length;
+    const izinCount = statusValues.filter((s) => s === 'izin').length;
+    const sakitCount = statusValues.filter((s) => s === 'sakit').length;
+    const alfaCount = statusValues.filter((s) => s === 'alfa').length;
+    const totalStudents = statusValues.length;
+
+    const existingSnap = await getDoc(sheetRef);
+    const now = serverTimestamp();
+    const mutableFields = {
+      className: clipString(cls.name, FIELD_LIMITS.maxClassName),
+      sourceLabel: safeSource,
+      totalStudents,
+      hadirCount,
+      terlambatCount,
+      izinCount,
+      sakitCount,
+      alfaCount,
+      attendanceMap,
+      recordedByName: actorName,
+      updatedAt: now,
+    };
+
+    if (existingSnap.exists()) {
+      await updateDoc(sheetRef, mutableFields);
+    } else {
+      await setDoc(sheetRef, {
+        date,
+        classId: cls.id,
+        ...mutableFields,
+        recordedBy: user.uid,
+        createdAt: now,
+      });
+    }
+
+    const nextSheet: ClassAttendanceSheet = {
+      id: sheetId,
+      date,
+      classId: cls.id,
+      className: mutableFields.className,
+      sourceLabel: safeSource,
+      totalStudents,
+      hadirCount,
+      terlambatCount,
+      izinCount,
+      sakitCount,
+      alfaCount,
+      attendanceMap,
+      recordedBy: existingSnap.exists()
+        ? (existingSnap.data() as ClassAttendanceSheet).recordedBy
+        : user.uid,
+      recordedByName: actorName,
+    };
+
+    const cacheKey = `${madrasah.id}:${date}`;
+    const prevCached = classSheetsCacheRef.current.get(cacheKey) || [];
+    const nextCached = [...prevCached.filter((sh) => sh.id !== sheetId), nextSheet];
+    classSheetsCacheRef.current.set(cacheKey, nextCached);
+    if (selectedJournalDate === date) {
+      setClassSheets((prev) => [...prev.filter((sh) => sh.id !== sheetId), nextSheet]);
+    }
+
+    return totalStudents;
+  };
+
+  // Save Teaching Journal + Optional Auto-Sync strictly to Standalone Class Attendance
+  const handleSaveJournal = async (payload: SaveJournalPayload) => {
+    if (!madrasah || !user || !effectiveMembership) return;
+    const actorName = clipString(effectiveMembership.displayName, FIELD_LIMITS.maxDisplayName);
+    const subjectSlug = sanitizeSlugId(payload.subject, 'mapel').slice(0, 28);
+    const hoursSlug = sanitizeSlugId(payload.lessonHours, 'jam').slice(0, 14);
+    const journalId =
+      payload.id ||
+      `${payload.date}_${payload.classId.slice(0, 24)}_${subjectSlug}_${hoursSlug}`.slice(0, 120);
+    const journalRef = doc(db, 'madrasahs', madrasah.id, 'teachingJournals', journalId);
+
+    const statusValues = Object.values(payload.attendanceMap);
+    const hadirCount = statusValues.filter((s) => s === 'hadir').length;
+    const terlambatCount = statusValues.filter((s) => s === 'terlambat').length;
+    const izinCount = statusValues.filter((s) => s === 'izin').length;
+    const sakitCount = statusValues.filter((s) => s === 'sakit').length;
+    const alfaCount = statusValues.filter((s) => s === 'alfa').length;
+    const totalStudents = statusValues.length;
+
+    try {
+      const existingSnap = await getDoc(journalRef);
+      const now = serverTimestamp();
+
+      const mutableFields = {
+        className: clipString(payload.className, FIELD_LIMITS.maxClassName),
+        subject: clipString(payload.subject, FIELD_LIMITS.maxJournalSubject),
+        lessonHours: clipString(payload.lessonHours, FIELD_LIMITS.maxLessonHours),
+        teacherId: payload.teacherId ? payload.teacherId.slice(0, FIELD_LIMITS.maxId) : '',
+        teacherName: clipString(payload.teacherName, FIELD_LIMITS.maxDisplayName),
+        topic: clipString(payload.topic, FIELD_LIMITS.maxTopic),
+        activity: clipString(payload.activity, FIELD_LIMITS.maxActivity),
+        notes: clipString(payload.notes, FIELD_LIMITS.maxJournalNotes),
+        totalStudents,
+        hadirCount,
+        terlambatCount,
+        izinCount,
+        sakitCount,
+        alfaCount,
+        syncedToClass: payload.syncToClass,
+        attendanceMap: payload.attendanceMap,
+        recordedByName: actorName,
+        updatedAt: now,
+      };
+
+      if (existingSnap.exists()) {
+        await updateDoc(journalRef, mutableFields);
+      } else {
+        await setDoc(journalRef, {
+          date: payload.date,
+          classId: payload.classId,
+          ...mutableFields,
+          recordedBy: user.uid,
+          createdAt: now,
+        });
+      }
+
+      let syncedCount = 0;
+      if (payload.syncToClass) {
+        const cls = classesRef.current.find((c) => c.id === payload.classId);
+        if (cls) {
+          syncedCount = await upsertClassAttendanceSheet(
+            payload.date,
+            cls,
+            payload.attendanceMap,
+            `Sinkron Mapel: ${mutableFields.subject} (Jam ${mutableFields.lessonHours})`
+          );
+        }
+      }
+
+      const nextJournal: TeachingJournal = {
+        id: journalId,
+        date: payload.date,
+        classId: payload.classId,
+        className: mutableFields.className,
+        subject: mutableFields.subject,
+        lessonHours: mutableFields.lessonHours,
+        teacherId: mutableFields.teacherId,
+        teacherName: mutableFields.teacherName,
+        topic: mutableFields.topic,
+        activity: mutableFields.activity,
+        notes: mutableFields.notes,
+        totalStudents,
+        hadirCount,
+        terlambatCount,
+        izinCount,
+        sakitCount,
+        alfaCount,
+        syncedToClass: payload.syncToClass,
+        attendanceMap: payload.attendanceMap,
+        recordedBy: existingSnap.exists()
+          ? (existingSnap.data() as TeachingJournal).recordedBy
+          : user.uid,
+        recordedByName: actorName,
+      };
+
+      setJournals((prev) =>
+        [...prev.filter((j) => j.id !== journalId), nextJournal].sort((a, b) => {
+          if (a.date !== b.date) return b.date.localeCompare(a.date);
+          return b.lessonHours.localeCompare(a.lessonHours);
+        })
+      );
+
+      showToast(
+        'success',
+        payload.syncToClass
+          ? `Jurnal ${mutableFields.subject} disimpan & tersinkron ke Daftar Hadir Kelas (${syncedCount} siswa).`
+          : `Jurnal mengajar ${mutableFields.subject} berhasil disimpan.`
+      );
+    } catch (err) {
+      showToast('error', formatReadableFirestoreError(err));
+      throw err;
+    }
+  };
+
+  const handleDeleteJournal = async (journal: TeachingJournal) => {
+    if (!madrasah) return;
+    try {
+      await deleteDoc(doc(db, 'madrasahs', madrasah.id, 'teachingJournals', journal.id));
+      setJournals((prev) => prev.filter((j) => j.id !== journal.id));
+      showToast('success', `Jurnal ${journal.subject} (${journal.className}) dihapus.`);
+    } catch (err) {
+      showToast('error', formatReadableFirestoreError(err));
+    }
+  };
+
+  const handleSaveClassAttendance = async (
+    date: string,
+    cls: ClassRoom,
+    attendanceMap: Record<string, AttendanceStatus>,
+    sourceLabel: string
+  ) => {
+    try {
+      const count = await upsertClassAttendanceSheet(date, cls, attendanceMap, sourceLabel);
+      showToast('success', `Daftar hadir kelas ${cls.name} disimpan (${count} siswa).`);
+    } catch (err) {
+      showToast('error', formatReadableFirestoreError(err));
+    }
+  };
+
   // Class CRUD
   const handleSaveClass = async (payload: {
     id?: string;
@@ -2234,6 +2539,29 @@ function FatihNayahQRApp() {
           />
         )}
 
+        {activeView === 'journal' && (
+          <JournalView
+            madrasah={madrasah}
+            classes={classes}
+            students={students}
+            teachers={teachers}
+            journals={journals}
+            selectedDate={selectedJournalDate}
+            onChangeDate={setSelectedJournalDate}
+            classSheets={classSheets}
+            defaultTeacherName={effectiveMembership.displayName}
+            currentUid={user.uid}
+            isAdmin={isAdmin}
+            onSaveJournal={handleSaveJournal}
+            onDeleteJournal={handleDeleteJournal}
+            onSaveClassAttendance={handleSaveClassAttendance}
+            onRefreshJournals={() => refreshJournals(true)}
+            journalsRefreshing={journalsRefreshing}
+            onRefreshClassSheets={() => refreshClassSheets(true)}
+            classSheetsRefreshing={classSheetsRefreshing}
+          />
+        )}
+
         {activeView === 'teachers' && (
           <TeachersView
             madrasah={madrasah}
@@ -2283,9 +2611,13 @@ function FatihNayahQRApp() {
             onRestoreComplete={async () => {
               reportCacheRef.current.clear();
               teacherReportCacheRef.current.clear();
+              classSheetsCacheRef.current.clear();
+              journalsLoadedForRef.current = null;
               setWeeklyPastRecords([]);
               setReportRecords([]);
               setTeacherReportRecords([]);
+              setJournals([]);
+              setClassSheets([]);
               await touchMadrasahCatalog();
               await refreshCatalog(true);
             }}

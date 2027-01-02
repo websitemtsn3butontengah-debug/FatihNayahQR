@@ -9,6 +9,7 @@ import {
   LogOut,
   MessageCircle,
   Briefcase,
+  BookOpen,
 } from 'lucide-react';
 import {
   ADMIN_DISPLAY_NAME,
@@ -32,6 +33,7 @@ const EMBLEM_SRC = '/src/assets/images/madrasah_card_emblem_1798607109731.jpg';
 const NAV_ITEMS: { id: AppView; label: string; shortLabel: string; icon: React.ComponentType<{ className?: string }>; mobileVisible: boolean }[] = [
   { id: 'dashboard', label: 'Ringkasan', shortLabel: 'Beranda', icon: LayoutDashboard, mobileVisible: true },
   { id: 'scanner', label: 'Scan QR', shortLabel: 'Scan QR', icon: QrCode, mobileVisible: true },
+  { id: 'journal', label: 'Mapel & Jurnal', shortLabel: 'Jurnal', icon: BookOpen, mobileVisible: false },
   { id: 'students', label: 'Siswa & Kartu', shortLabel: 'Siswa', icon: Users, mobileVisible: true },
   { id: 'teachers', label: 'Guru & QR', shortLabel: 'Guru', icon: Briefcase, mobileVisible: true },
   { id: 'reports', label: 'Laporan', shortLabel: 'Laporan', icon: FileBarChart2, mobileVisible: true },
@@ -42,6 +44,7 @@ const NAV_ITEMS: { id: AppView; label: string; shortLabel: string; icon: React.C
 const VIEW_TITLES: Record<AppView, string> = {
   dashboard: 'Ringkasan Kehadiran',
   scanner: 'Pemindai QR Code',
+  journal: 'Daftar Hadir Mapel & Jurnal',
   students: 'Siswa & Kartu QR',
   teachers: 'Guru & Kartu QR',
   reports: 'Laporan Kehadiran',

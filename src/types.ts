@@ -10,7 +10,7 @@ export type TeacherStatus = 'aktif' | 'cuti' | 'nonaktif';
 export type AttendanceStatus = 'hadir' | 'terlambat' | 'izin' | 'sakit' | 'alfa';
 export type AttendanceMethod = 'qr' | 'manual';
 
-export type AppView = 'dashboard' | 'scanner' | 'students' | 'teachers' | 'reports' | 'backup' | 'settings';
+export type AppView = 'dashboard' | 'scanner' | 'journal' | 'students' | 'teachers' | 'reports' | 'backup' | 'settings';
 
 export interface UserProfile {
   uid: string;
@@ -132,6 +132,51 @@ export interface TeacherAttendanceRecord {
   updatedAt?: Timestamp | null;
 }
 
+export interface TeachingJournal {
+  id: string;
+  date: string;
+  classId: string;
+  className: string;
+  subject: string;
+  lessonHours: string;
+  teacherId: string;
+  teacherName: string;
+  topic: string;
+  activity: string;
+  notes: string;
+  totalStudents: number;
+  hadirCount: number;
+  terlambatCount: number;
+  izinCount: number;
+  sakitCount: number;
+  alfaCount: number;
+  syncedToClass: boolean;
+  attendanceMap: Record<string, AttendanceStatus>;
+  recordedBy: string;
+  recordedByName: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface ClassAttendanceSheet {
+  id: string;
+  date: string;
+  classId: string;
+  className: string;
+  sourceLabel: string;
+  totalStudents: number;
+  hadirCount: number;
+  terlambatCount: number;
+  izinCount: number;
+  sakitCount: number;
+  alfaCount: number;
+  attendanceMap: Record<string, AttendanceStatus>;
+  recordedBy: string;
+  recordedByName: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
 // Validation constants synchronized verbatim with firebase-blueprint.json & firestore.rules
 export const FIELD_LIMITS = {
   idPattern: /^[a-zA-Z0-9_-]+$/,
@@ -156,6 +201,12 @@ export const FIELD_LIMITS = {
   maxTeacherNip: 32,
   teacherNipPattern: /^(|[a-zA-Z0-9_\-\s]{1,32})$/,
   maxSubject: 60,
+  maxJournalSubject: 80,
+  maxLessonHours: 30,
+  maxTopic: 200,
+  maxActivity: 400,
+  maxJournalNotes: 300,
+  maxSourceLabel: 160,
   maxLogoUrl: 150000,
   maxStudentPhotoUrl: 35000,
   maxParentPhone: 20,

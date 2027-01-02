@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
-import type { AttendanceRecord, AttendanceStatus, TeacherAttendanceRecord } from '../types';
+import type { AttendanceRecord, AttendanceStatus, Student, TeacherAttendanceRecord, TeachingJournal } from '../types';
 
 export function getTodayDateString(): string {
   const now = new Date();
@@ -235,6 +235,120 @@ export function exportTeacherAttendanceCSV(
   const csvContent =
     '\uFEFF' +
     [headers, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\n');
+
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export function exportTeachingJournalCSV(
+  journals: TeachingJournal[],
+  filename: string
+): void {
+  const escapeCsv = (val: string | number) => {
+    const str = String(val ?? '');
+    if (/[",\n;]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const headers = [
+    'Tanggal',
+    'Kelas',
+    'Mata Pelajaran',
+    'Jam Ke-',
+    'Guru Pengajar',
+    'Materi / Pokok Bahasan',
+    'Kegiatan / Metode',
+    'Hadir',
+    'Terlambat',
+    'Izin',
+    'Sakit',
+    'Alfa',
+    'Total Siswa',
+    'Sinkron Kelas',
+    'Catatan',
+  ];
+
+  const rows = journals.map((j) => [
+    j.date,
+    j.className,
+    j.subject,
+    j.lessonHours,
+    j.teacherName,
+    j.topic,
+    j.activity || '',
+    j.hadirCount,
+    j.terlambatCount,
+    j.izinCount,
+    j.sakitCount,
+    j.alfaCount,
+    j.totalStudents,
+    j.syncedToClass ? 'Ya' : 'Tidak',
+    j.notes || '',
+  ]);
+
+  const csvContent =
+    '\uFEFF' +
+    [headers, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\n');
+
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export function exportClassAttendanceSheetCSV(
+  rows: { student: Student; status: AttendanceStatus | null; sourceLabel: string }[],
+  className: string,
+  date: string,
+  filename: string
+): void {
+  const escapeCsv = (val: string | number) => {
+    const str = String(val ?? '');
+    if (/[",\n;]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const headers = [
+    'No',
+    'Tanggal',
+    'Kelas',
+    'NISN',
+    'Nama Siswa',
+    'L/P',
+    'Status',
+    'Sumber / Keterangan',
+  ];
+
+  const dataRows = rows.map((item, idx) => [
+    idx + 1,
+    date,
+    className,
+    item.student.nisn,
+    item.student.name,
+    item.student.gender,
+    item.status ? STATUS_META[item.status].label : 'Belum Tercatat',
+    item.sourceLabel || '-',
+  ]);
+
+  const csvContent =
+    '\uFEFF' +
+    [headers, ...dataRows].map((row) => row.map(escapeCsv).join(',')).join('\n');
 
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);

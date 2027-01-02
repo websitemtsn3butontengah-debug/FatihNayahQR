@@ -474,6 +474,233 @@
         }
       },
       "required": ["teacherId", "nip", "teacherName", "subject", "date", "status", "checkInTime", "checkOutTime", "method", "note", "recordedBy", "recordedByName", "createdAt", "updatedAt"]
+    },
+    "TeachingJournal": {
+      "title": "TeachingJournal",
+      "description": "Jurnal mengajar guru sekaligus rekap daftar hadir siswa per mata pelajaran (disimpan ringkas dalam 1 dokumen per sesi mengajar).",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "lessonHours": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "teacherId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^(|[a-zA-Z0-9_\\-]+)$"
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "activity": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "totalStudents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "hadirCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "terlambatCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "izinCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "sakitCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "alfaCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "syncedToClass": {
+          "type": "boolean"
+        },
+        "attendanceMap": {
+          "type": "object",
+          "maxProperties": 150
+        },
+        "recordedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recordedByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "date",
+        "classId",
+        "className",
+        "subject",
+        "lessonHours",
+        "teacherId",
+        "teacherName",
+        "topic",
+        "activity",
+        "notes",
+        "totalStudents",
+        "hadirCount",
+        "terlambatCount",
+        "izinCount",
+        "sakitCount",
+        "alfaCount",
+        "syncedToClass",
+        "attendanceMap",
+        "recordedBy",
+        "recordedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClassAttendanceSheet": {
+      "title": "ClassAttendanceSheet",
+      "description": "Daftar hadir harian per kelas (docId YYYY-MM-DD_classId), terpisah total dari absen QR datang/pulang siswa dan menjadi tujuan sinkronisasi absen per mata pelajaran.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "sourceLabel": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "totalStudents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "hadirCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "terlambatCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "izinCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "sakitCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "alfaCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "attendanceMap": {
+          "type": "object",
+          "maxProperties": 150
+        },
+        "recordedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recordedByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "date",
+        "classId",
+        "className",
+        "sourceLabel",
+        "totalStudents",
+        "hadirCount",
+        "terlambatCount",
+        "izinCount",
+        "sakitCount",
+        "alfaCount",
+        "attendanceMap",
+        "recordedBy",
+        "recordedByName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -508,6 +735,14 @@
     "/madrasahs/{madrasahId}/teacherAttendance/{attendanceId}": {
       "schema": { "$ref": "#/entities/TeacherAttendanceRecord" },
       "description": "Rekam kehadiran harian guru real-time."
+    },
+    "/madrasahs/{madrasahId}/teachingJournals/{journalId}": {
+      "schema": { "$ref": "#/entities/TeachingJournal" },
+      "description": "Jurnal mengajar guru dan ceklis kehadiran siswa per mata pelajaran."
+    },
+    "/madrasahs/{madrasahId}/classAttendance/{sheetId}": {
+      "schema": { "$ref": "#/entities/ClassAttendanceSheet" },
+      "description": "Daftar hadir harian per kelas (terpisah total dari absen QR datang/pulang)."
     }
   }
 }

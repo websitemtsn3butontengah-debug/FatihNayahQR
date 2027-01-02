@@ -9,7 +9,7 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
-import { QrCode, Users, FileBarChart2, ArrowRight, RefreshCw, Briefcase } from 'lucide-react';
+import { QrCode, Users, FileBarChart2, ArrowRight, RefreshCw, Briefcase, BookOpen } from 'lucide-react';
 import type {
   AppView,
   AttendanceRecord,
@@ -514,7 +514,7 @@ export function DashboardView({
       </div>
 
       {/* Quick Action Row */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
         <button
           type="button"
           onClick={() => onNavigate('scanner')}
@@ -524,6 +524,18 @@ export function DashboardView({
           <p className="mt-3 text-sm font-semibold text-slate-900">Scan QR Masuk &amp; Pulang</p>
           <p className="mt-1 text-xs text-slate-500">
             Pindai kartu QR siswa &amp; guru lewat kamera ponsel atau webcam.
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('journal')}
+          className="text-left bg-white border border-emerald-200 rounded-xl p-4 sm:p-5 hover:border-emerald-400 transition-colors cursor-pointer"
+        >
+          <BookOpen className="h-5 w-5 text-emerald-700" />
+          <p className="mt-3 text-sm font-semibold text-slate-900">Mapel &amp; Jurnal Guru</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Ceklis absen per mapel tersinkron otomatis ke kelas &amp; jurnal mengajar.
           </p>
         </button>
 
