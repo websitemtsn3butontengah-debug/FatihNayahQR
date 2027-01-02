@@ -16,8 +16,7 @@ function createFirestoreInstance() {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: { timeoutSeconds: 25 },
+        experimentalAutoDetectLongPolling: true,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
@@ -29,8 +28,7 @@ function createFirestoreInstance() {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: { timeoutSeconds: 25 },
+        experimentalAutoDetectLongPolling: true,
       },
       firebaseConfig.firestoreDatabaseId
     );
@@ -128,7 +126,7 @@ export function formatReadableFirestoreError(error: unknown): string {
   return raw;
 }
 
-export async function testConnection(retriesLeft = 2): Promise<boolean> {
+export async function testConnection(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return false;
   }
@@ -136,12 +134,15 @@ export async function testConnection(retriesLeft = 2): Promise<boolean> {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      if (retriesLeft > 0) {
-        await new Promise((resolve) => window.setTimeout(resolve, 2500));
-        return testConnection(retriesLeft - 1);
-      }
-      console.error('Please check your Firebase configuration.');
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : '';
+    const message = error instanceof Error ? error.message : String(error);
+    if (code === 'unavailable' || message.includes('the client is offline')) {
+      console.warn(
+        'Koneksi Firestore sedang tidak stabil; aplikasi tetap berjalan menggunakan cache lokal hingga terhubung kembali.'
+      );
       return false;
     }
     // Permission denied confirms the server is reachable and online.

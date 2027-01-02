@@ -171,9 +171,16 @@ function FatihNayahQRApp() {
     }, 4000);
   }, []);
 
-  // Boot connection check
+  // Boot connection check & auto-reconnect when network returns
   useEffect(() => {
     void testConnection();
+    const handleOnline = () => {
+      void testConnection();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+    };
   }, []);
 
   // Auth listener

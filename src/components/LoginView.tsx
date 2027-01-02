@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { QrCode, BarChart3, Smartphone, ArrowRight, MessageCircle } from 'lucide-react';
+import { QrCode, BookOpenCheck, BarChart3, Smartphone, ArrowRight, MessageCircle } from 'lucide-react';
 import {
   ADMIN_DISPLAY_NAME,
   ADMIN_WHATSAPP_DISPLAY,
@@ -47,19 +47,28 @@ export function LoginView({ onSignIn, loading, error }: LoginViewProps) {
             className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 leading-[1.15]"
             style={{ textWrap: 'balance' }}
           >
-            Absensi digital siswa &amp; guru dengan scan QR code dan laporan real-time.
+            Absensi digital siswa &amp; guru, daftar hadir kelas, serta jurnal mengajar.
           </h1>
           <p className="mt-4 text-[15px] text-slate-600 leading-relaxed">
-            Catat kehadiran masuk dan pulang secara cepat dari kamera ponsel maupun komputer, lalu pantau rekap harian sekolah secara langsung tanpa buku kertas.
+            Kelola absen QR datang dan pulang secara cepat, ceklis daftar hadir kelas dan mata pelajaran secara terpisah, hingga catat jurnal mengajar guru dari ponsel maupun komputer.
           </p>
 
           <div className="mt-8 space-y-4 border-t border-slate-100 pt-6">
             <div className="flex items-start gap-3">
               <QrCode className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
               <div>
-                <p className="text-sm font-semibold text-slate-900">Kartu &amp; Pemindai QR Terpadu</p>
+                <p className="text-sm font-semibold text-slate-900">Absen QR Datang &amp; Pulang</p>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Cetak kartu siswa dan guru dengan kode QR unik, lalu pindai langsung dari kamera.
+                  Cetak kartu QR siswa &amp; guru, pindai dari kamera, dan input data manual atau unggah template.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-3">
+              <BookOpenCheck className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Daftar Hadir Kelas, Mapel &amp; Jurnal Guru</p>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Ceklis absen per mata pelajaran otomatis tersinkron ke daftar hadir kelas (terpisah total dari absen QR) beserta jurnal mengajar.
                 </p>
               </div>
             </div>
@@ -68,7 +77,7 @@ export function LoginView({ onSignIn, loading, error }: LoginViewProps) {
               <div>
                 <p className="text-sm font-semibold text-slate-900">Laporan Real-Time &amp; Ekspor CSV</p>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Rekap otomatis hadir, terlambat, izin, sakit, dan alfa untuk siswa maupun guru.
+                  Rekap otomatis hadir, terlambat, izin, sakit, dan alfa untuk laporan QR, daftar hadir kelas, serta jurnal mengajar.
                 </p>
               </div>
             </div>
@@ -77,7 +86,7 @@ export function LoginView({ onSignIn, loading, error }: LoginViewProps) {
               <div>
                 <p className="text-sm font-semibold text-slate-900">Responsif di Web &amp; Mobile</p>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Dirancang nyaman untuk guru piket di lapangan dan admin di ruang tata usaha.
+                  Nyaman digunakan oleh guru piket, guru mata pelajaran, wali kelas, dan admin sekolah.
                 </p>
               </div>
             </div>
@@ -108,7 +117,7 @@ export function LoginView({ onSignIn, loading, error }: LoginViewProps) {
 
         <footer className="text-xs text-slate-500 space-y-1.5 border-t border-slate-100 pt-4">
           <p className="font-medium text-slate-600">
-            FatihNayahQR · Sistem Kehadiran Digital Siswa &amp; Guru
+            FatihNayahQR · Absensi QR, Daftar Hadir Kelas &amp; Jurnal Guru
           </p>
           <p className="leading-relaxed">
             Pengaktifan akun hubungi Admin Utama:{' '}
@@ -143,13 +152,13 @@ export function LoginView({ onSignIn, loading, error }: LoginViewProps) {
         <div className="relative z-10 flex h-full flex-col justify-end p-8 sm:p-12 lg:p-16 text-white">
           <div className="max-w-lg">
             <p className="text-xs font-medium tracking-wide text-emerald-200">
-              Pencatatan Terpadu · Real-Time · Aman
+              Absen QR · Daftar Hadir Kelas · Jurnal Guru
             </p>
             <p
               className="mt-2 text-2xl sm:text-3xl font-semibold leading-snug tracking-tight"
               style={{ textWrap: 'balance' }}
             >
-              Kedisiplinan dimulai dari pencatatan kehadiran yang cepat, akurat, dan transparan bagi guru maupun sekolah.
+              Kedisiplinan dan administrasi pembelajaran dimulai dari pencatatan yang cepat, akurat, dan terpisah rapi sesuai kebutuhannya.
             </p>
           </div>
         </div>
